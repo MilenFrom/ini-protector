@@ -142,8 +142,15 @@ class SecurityWP_Altcha {
 
 	/**
 	 * check(), once per request per solution. Every form hook goes through this.
+	 *
+	 * A form submission can reach two hooks with the same proof, so the verdict is reused.
+	 * Pass $reuse false where one PHP request can carry several submissions (a REST batch):
+	 * the proof is then claimed again, and a second use fails.
 	 */
-	public function verify( string $solution ): bool {
+	public function verify( string $solution, bool $reuse = true ): bool {
+		if ( ! $reuse ) {
+			return $this->check( $solution );
+		}
 		$key = md5( $solution );
 		if ( ! isset( self::$verdicts[ $key ] ) ) {
 			self::$verdicts[ $key ] = $this->check( $solution );

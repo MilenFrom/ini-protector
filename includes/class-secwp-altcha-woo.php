@@ -249,7 +249,8 @@ class SecurityWP_Altcha_Woo {
 		if ( is_wp_error( $response ) || ! $request instanceof WP_REST_Request ) {
 			return $response;
 		}
-		if ( 'POST' !== $request->get_method() || ! preg_match( '#^/wc/store(?:/v\d+)?/checkout$#', $request->get_route() ) ) {
+		// Match as loosely as WordPress does ('@^route$@i'): any case, and a trailing newline.
+		if ( 'POST' !== $request->get_method() || ! preg_match( '#^/wc/store(?:/v\d+)?/checkout$#i', $request->get_route() ) ) {
 			return $response;
 		}
 		if ( is_user_logged_in() || ! function_exists( 'WC' ) ) {
@@ -266,7 +267,8 @@ class SecurityWP_Altcha_Woo {
 		$solution   = is_array( $extensions ) && isset( $extensions[ self::STORE_NAMESPACE ]['altcha'] ) && is_string( $extensions[ self::STORE_NAMESPACE ]['altcha'] )
 			? $extensions[ self::STORE_NAMESPACE ]['altcha']
 			: '';
-		if ( ! $this->altcha->verify( $solution ) ) {
+		// No verdict reuse: a batch can carry several orders in one PHP request.
+		if ( ! $this->altcha->verify( $solution, false ) ) {
 			return new WP_Error( 'secwp_altcha', $this->failure_message(), array( 'status' => 400 ) );
 		}
 		return $response;

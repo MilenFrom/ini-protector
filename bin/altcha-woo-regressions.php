@@ -216,6 +216,13 @@ try {
 		inipr_aw_assert( '' === $store( array( 'create_account' => true, 'extensions' => $ext( $proof ) ) ), 'block: a valid proof passes' );
 		inipr_aw_new_request();
 		inipr_aw_assert( 'secwp_altcha' === $store( array( 'create_account' => true, 'extensions' => $ext( $proof ) ) ), 'block: the used proof is refused on a second order' );
+		$proof = inipr_aw_proof( $altcha );
+		inipr_aw_new_request();
+		inipr_aw_assert( '' === $store( array( 'create_account' => true, 'extensions' => $ext( $proof ) ) ), 'block: a second valid proof passes' );
+		inipr_aw_assert( 'secwp_altcha' === $store( array( 'create_account' => true, 'extensions' => $ext( $proof ) ) ), 'block: a proof cannot pay for two orders in one request' );
+		foreach ( array( '/WC/Store/V1/Checkout', '/wc/store/v1/CHECKOUT', "/wc/store/v1/checkout\n" ) as $variant ) {
+			inipr_aw_assert( 'secwp_altcha' === $store( array( 'create_account' => true ), 'POST', $variant ), 'block: route spelling ' . wp_json_encode( $variant ) . ' is challenged' );
+		}
 		inipr_aw_new_request();
 		foreach ( array( array( 'GET', '/wc/store/v1/checkout' ), array( 'PUT', '/wc/store/v1/checkout' ), array( 'POST', '/wc/store/v1/cart/add-item' ), array( 'POST', '/wc/store/v1/checkout/123' ), array( 'POST', '/wc/v3/orders' ) ) as $other ) {
 			inipr_aw_assert( '' === $store( array( 'create_account' => true ), $other[0], $other[1] ), 'unrelated request is untouched: ' . $other[0] . ' ' . $other[1] );
