@@ -2,7 +2,7 @@
 Contributors: milenfrom
 Tags: security, hardening, file integrity, two-factor, login
 Requires at least: 5.7
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.11.0
 License: GPLv2 or later
@@ -144,6 +144,14 @@ Build instructions are in that project's README and package.json.
 The widget runs locally in the browser; no ALTCHA service account is required.
 
 == Changelog ==
+
+= 1.12.0 =
+* New: **ALTCHA for WooCommerce.** Five separate switches under ALTCHA → Configure add the challenge to the My Account login, registration and lost-password forms, to account creation during checkout, and to guest orders. All five are off until you turn them on, and existing ALTCHA settings are unchanged.
+* Checkout works with both the classic checkout and the Checkout Block. Signed-in customers are never challenged. An order that creates an account follows the account-creation switch; any other guest order follows the guest-orders switch. The challenge is checked before a customer, an order or a payment is created, and a failed order can be retried without re-entering the form.
+* Guest-order protection adds a step for every guest buyer, and express payment buttons (Apple Pay, Google Pay and similar) cannot show the challenge, so it is optional and off by default.
+* The WooCommerce switches are shown but disabled while WooCommerce is not active, and their saved values are kept.
+* Change: the WooCommerce lost-password form now follows its own switch. Before, it was refused whenever ALTCHA was on, because the form had no challenge to solve.
+* The changelog for 1.8.2 and earlier moved to `changelog.txt`, which ships with the plugin.
 
 = 1.11.0 =
 * New: **export and import settings** from INI Protector → Utilities. The file holds which protections are on and how each is configured — never traffic history, the file-integrity baseline, scan results, IP blocks or anyone's two-factor secrets. The site password and webhook secret are left out unless you tick "Include secrets", and an import never clears a secret.
