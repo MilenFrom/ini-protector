@@ -22,6 +22,15 @@ class SecurityWP_Altcha {
 	const FIELD   = 'secwp_altcha';
 	const MAX_AGE = 600; // A challenge solution is valid for 10 minutes.
 
+	/**
+	 * Verdicts already given in this request, keyed by solution. A proof is single-use, so when
+	 * two hooks cover one submission (WooCommerce's lost-password form also fires core's
+	 * lostpassword_post) the second must reuse the first verdict instead of failing as a replay.
+	 *
+	 * @var array<string,bool>
+	 */
+	private static $verdicts = array();
+
 	public function register(): void {
 		// Render the widget on the three core forms.
 		add_action( 'login_form', array( $this, 'render' ) );          // wp-login (sign in)
@@ -36,6 +45,9 @@ class SecurityWP_Altcha {
 		add_filter( 'authenticate', array( $this, 'verify_login' ), 25, 1 );
 		add_filter( 'registration_errors', array( $this, 'verify_register' ), 10, 1 );
 		add_action( 'lostpassword_post', array( $this, 'verify_lostpassword' ), 10, 1 );
+
+		// WooCommerce forms: each is its own switch. The hooks only ever fire when WooCommerce runs.
+		( new SecurityWP_Altcha_Woo( $this ) )->register();
 	}
 
 	/** Difficulty: the secret number is drawn from [0, max). Higher = more bot CPU cost. */
@@ -51,12 +63,18 @@ class SecurityWP_Altcha {
 	// ── challenge ───────────────────────────────────────────────────────────────
 
 	/** Build a fresh challenge payload (the data attributes the widget consumes). */
-	private function make_challenge(): array {
+	private function make_challenge( bool $with_expiry = false ): array {
 		$ts = time();
 		// The salt carries the issue time as an ALTCHA "param" (…?ts=). The widget echoes the salt
 		// back verbatim in its solution, and our signature covers challenge+salt — so a solution
 		// can't be replayed past MAX_AGE and the timestamp can't be forged.
 		$salt   = bin2hex( random_bytes( 12 ) ) . '?ts=' . $ts;
+		if ( $with_expiry ) {
+			// ALTCHA's own "expires" param: the widget drops a solved proof at that time and asks
+			// again, instead of posting one the server would refuse. Used where a page stays open
+			// (checkout); the server still enforces MAX_AGE from ts.
+			$salt .= '&expires=' . ( $ts + self::MAX_AGE );
+		}
 		$secret = random_int( 0, $this->max_number() );
 		$hash   = hash( 'sha256', $salt . $secret );
 		$sig    = hash_hmac( 'sha256', $hash . '|' . $salt, $this->hmac_key() );
@@ -122,7 +140,23 @@ class SecurityWP_Altcha {
 		return SecurityWP_Atomic::claim( 'altcha|' . md5( (string) $data['challenge'] ), self::MAX_AGE );
 	}
 
-	private function solution_from_post(): string {
+	/**
+	 * check(), once per request per solution. Every form hook goes through this.
+	 */
+	public function verify( string $solution ): bool {
+		$key = md5( $solution );
+		if ( ! isset( self::$verdicts[ $key ] ) ) {
+			self::$verdicts[ $key ] = $this->check( $solution );
+		}
+		return self::$verdicts[ $key ];
+	}
+
+	/** A fresh challenge for a widget that fetches its own (challengeurl), with an expiry. */
+	public function challenge(): array {
+		return $this->make_challenge( true );
+	}
+
+	public function solution_from_post(): string {
 		return isset( $_POST[ self::FIELD ] ) ? (string) wp_unslash( $_POST[ self::FIELD ] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput
 	}
 
@@ -161,7 +195,20 @@ class SecurityWP_Altcha {
 		return (string) $html . $this->widget_html();
 	}
 
-	private function widget_html(): string {
+	/**
+	 * The widget markup. With no URL the challenge is embedded (challengejson), which suits a
+	 * form that reloads after every submit. With a URL the widget fetches a challenge each time
+	 * it verifies, which a form that submits without reloading needs: its retry must not reuse
+	 * a proof that was already spent.
+	 */
+	public function widget_html( string $challenge_url = '' ): string {
+		if ( '' !== $challenge_url ) {
+			return sprintf(
+				'<div class="secwp-altcha"><altcha-widget name="%s" challengeurl="%s" refetchonexpire></altcha-widget></div>',
+				esc_attr( self::FIELD ),
+				esc_url( $challenge_url )
+			);
+		}
 		$c = $this->make_challenge();
 		// The widget POSTs the solved payload under our field name. challengejson is the
 		// self-contained challenge so no callback URL is needed.
@@ -180,7 +227,7 @@ class SecurityWP_Altcha {
 		if ( empty( $_POST ) || ! isset( $_POST['log'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
 			return $user;
 		}
-		if ( ! $this->check( $this->solution_from_post() ) ) {
+		if ( ! $this->verify( $this->solution_from_post() ) ) {
 			return new WP_Error( 'secwp_altcha', __( '<strong>Error:</strong> Please complete the verification challenge.', 'ini-protector' ) );
 		}
 		return $user;
@@ -188,7 +235,7 @@ class SecurityWP_Altcha {
 
 	/** Registration: append an error if the proof is missing/invalid. */
 	public function verify_register( $errors ) {
-		if ( ! $this->check( $this->solution_from_post() ) ) {
+		if ( ! $this->verify( $this->solution_from_post() ) ) {
 			if ( is_wp_error( $errors ) ) {
 				$errors->add( 'secwp_altcha', __( '<strong>Error:</strong> Please complete the verification challenge.', 'ini-protector' ) );
 			}
@@ -203,7 +250,12 @@ class SecurityWP_Altcha {
 		if ( is_user_logged_in() && current_user_can( 'edit_users' ) ) {
 			return;
 		}
-		if ( ! $this->check( $this->solution_from_post() ) && is_wp_error( $errors ) ) {
+		// WooCommerce's My Account lost-password form fires this same hook. It only carries a
+		// widget when its own switch is on; without that it could never pass.
+		if ( SecurityWP_Altcha_Woo::is_lost_password_request() && ! SecurityWP_Altcha_Woo::protects( 'wc_lost_password' ) ) {
+			return;
+		}
+		if ( ! $this->verify( $this->solution_from_post() ) && is_wp_error( $errors ) ) {
 			$errors->add( 'secwp_altcha', __( '<strong>Error:</strong> Please complete the verification challenge.', 'ini-protector' ) );
 		}
 	}

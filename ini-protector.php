@@ -52,6 +52,7 @@ require_once SECWP_DIR . 'includes/class-secwp-password-protect.php';
 require_once SECWP_DIR . 'includes/class-secwp-info-disclosure.php';
 require_once SECWP_DIR . 'includes/class-secwp-email-protect.php';
 require_once SECWP_DIR . 'includes/class-secwp-altcha.php';
+require_once SECWP_DIR . 'includes/class-secwp-altcha-woo.php';
 require_once SECWP_DIR . 'includes/class-secwp-disable-comments.php';
 require_once SECWP_DIR . 'includes/class-secwp-author-slugs.php';
 require_once SECWP_DIR . 'includes/class-secwp-traffic-log.php';

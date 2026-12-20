@@ -233,9 +233,17 @@ class SecurityWP_Features {
 			'altcha'              => array(
 				'cat'    => 'security',
 				'label'  => 'Login captcha (ALTCHA)',
-				'desc'   => 'Add a privacy-friendly, self-hosted proof-of-work challenge to the login, registration, and password-reset forms. No Google, no external calls. Pairs with Limit login attempts.',
+				'desc'   => 'Add a privacy-friendly, self-hosted proof-of-work challenge to the WordPress login, registration, and password-reset forms. WooCommerce My Account and checkout forms are separate switches under Configure. No Google, no external calls. Pairs with Limit login attempts.',
 				'fields' => array(
 					'complexity' => array( 'type' => 'number', 'label' => 'Difficulty', 'default' => 50000, 'desc' => 'Higher = more work for bots (and a touch slower for humans). 50000 is a good default.' ),
+					// WooCommerce forms are separate switches, all off until ticked: the challenge is
+					// only verified where the matching form shows it. 'requires' keeps a saved value
+					// untouched (and the control disabled) while WooCommerce is not active.
+					'wc_login'            => array( 'type' => 'checkbox', 'label' => 'WooCommerce: My Account login', 'default' => false, 'requires' => 'woocommerce', 'desc' => 'The sign-in form on the My Account page and the “Returning customer?” form on the checkout page.' ),
+					'wc_register'         => array( 'type' => 'checkbox', 'label' => 'WooCommerce: My Account registration', 'default' => false, 'requires' => 'woocommerce', 'desc' => 'The registration form on the My Account page.' ),
+					'wc_lost_password'    => array( 'type' => 'checkbox', 'label' => 'WooCommerce: lost password', 'default' => false, 'requires' => 'woocommerce', 'desc' => 'The “Lost your password?” form on the My Account page.' ),
+					'wc_checkout_account' => array( 'type' => 'checkbox', 'label' => 'WooCommerce: account creation during checkout', 'default' => false, 'requires' => 'woocommerce', 'desc' => 'Asks for the challenge when a shopper creates an account while placing an order, on both the classic and the block checkout. Signed-in customers never see it.' ),
+					'wc_guest_orders'     => array( 'type' => 'checkbox', 'label' => 'WooCommerce: guest orders', 'default' => false, 'requires' => 'woocommerce', 'desc' => 'Also asks shoppers who check out without an account. Leave off unless bots place guest orders: it adds a step to every guest checkout, and express payment buttons that skip the checkout form cannot show the challenge.' ),
 				),
 			),
 
@@ -256,6 +264,17 @@ class SecurityWP_Features {
 			'obfuscate_author_slugs'  => array( 'cat' => 'seo', 'label' => 'Obfuscate author slugs', 'desc' => 'Replace /author/username/ URLs with random tokens; also masks the users REST endpoint.' ),
 			'email_obfuscator'        => array( 'cat' => 'seo', 'label' => 'Email address protection', 'desc' => 'Automatically scramble every email address and mailto link in your content so spam bots can’t harvest them; visitors still see and click them normally (decoded by a tiny script). Also provides the [inipr_obfuscate email="…"] shortcode.' ),
 		);
+	}
+
+	/**
+	 * Whether the plugin a field depends on ('requires') is active. Fields without one always pass.
+	 */
+	public static function requirement_met( array $def ): bool {
+		$requires = $def['requires'] ?? '';
+		if ( 'woocommerce' === $requires ) {
+			return class_exists( 'WooCommerce' );
+		}
+		return true;
 	}
 
 	/** Current on/off state: key => bool. */
@@ -340,7 +359,9 @@ class SecurityWP_Features {
 			// (Only do this when the form that owns this field was actually submitted: we detect that
 			// by a hidden marker field cfg[__submitted] so a partial save can't silently clear boxes.)
 			if ( 'checkbox' === $def['type'] ) {
-				if ( ! empty( $values['__submitted'] ) ) {
+				// A control that is disabled because its plugin is inactive posts nothing either;
+				// that must not untick a value saved while the plugin was active.
+				if ( ! empty( $values['__submitted'] ) && self::requirement_met( $def ) ) {
 					$clean[ $fkey ] = self::sanitize_field( 'checkbox', $values[ $fkey ] ?? false, $def );
 				}
 				continue;

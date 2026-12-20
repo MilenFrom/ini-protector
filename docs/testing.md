@@ -34,7 +34,10 @@ With the plugin active, run the suite relevant to the change, resetting your dis
 wp eval-file /path/to/ini-protector/bin/smoke.php
 wp eval-file /path/to/ini-protector/bin/review-regressions.php
 wp eval-file /path/to/ini-protector/bin/salt-regressions.php
+wp eval-file /path/to/ini-protector/bin/altcha-woo-regressions.php
 ```
+
+`altcha-woo-regressions.php` covers the WooCommerce ALTCHA switches. Its checkout cases need WooCommerce active and are skipped without it; run it both ways when changing that code.
 
 The update suites load the required plugin code themselves:
 
