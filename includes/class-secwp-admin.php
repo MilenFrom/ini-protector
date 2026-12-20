@@ -391,12 +391,18 @@ class SecurityWP_Admin {
 		echo '<div class="secwp-field">';
 		switch ( $type ) {
 			case 'checkbox':
+				$available = SecurityWP_Features::requirement_met( $fdef );
 				printf(
-					'<label class="secwp-checkbox"><input type="checkbox" name="%s" value="1" %s /> %s</label>',
+					'<label class="secwp-checkbox"><input type="checkbox" name="%s" value="1" %s%s /> %s</label>',
 					esc_attr( $name ),
 					checked( ! empty( $value ), true, false ),
+					$available ? '' : ' disabled="disabled"',
 					esc_html( $label )
 				);
+				if ( ! $available ) {
+					// The saved value is kept (see clean_config()); only the control is locked.
+					printf( '<p class="secwp-hint">%s</p>', esc_html__( 'WooCommerce is not active, so this setting has no effect and cannot be changed here.', 'ini-protector' ) );
+				}
 				break;
 			case 'select':
 				printf( '<label class="secwp-field-label" for="%s">%s</label>', esc_attr( $id ), esc_html( $label ) );

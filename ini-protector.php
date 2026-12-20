@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INI Protector
  * Description: Lightweight WordPress hardening — file integrity monitoring with off-server alerts, TOTP two-factor authentication, login masking & lockout, security headers, information-disclosure protection, user-enumeration prevention, ALTCHA captcha, head cleanup, feed/author privacy and more. Integrates with the INI WP control panel.
- * Version:     1.11.0
+ * Version:     1.12.0
  * Author:      ini software
  * Author URI:  https://iniwp.com
  * License:     GPL v2 or later
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SECWP_VERSION', '1.11.0' );
+define( 'SECWP_VERSION', '1.12.0' );
 define( 'SECWP_FILE', __FILE__ );
 define( 'SECWP_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECWP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -52,6 +52,7 @@ require_once SECWP_DIR . 'includes/class-secwp-password-protect.php';
 require_once SECWP_DIR . 'includes/class-secwp-info-disclosure.php';
 require_once SECWP_DIR . 'includes/class-secwp-email-protect.php';
 require_once SECWP_DIR . 'includes/class-secwp-altcha.php';
+require_once SECWP_DIR . 'includes/class-secwp-altcha-woo.php';
 require_once SECWP_DIR . 'includes/class-secwp-disable-comments.php';
 require_once SECWP_DIR . 'includes/class-secwp-author-slugs.php';
 require_once SECWP_DIR . 'includes/class-secwp-traffic-log.php';
