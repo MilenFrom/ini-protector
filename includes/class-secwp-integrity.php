@@ -174,7 +174,7 @@ class SecurityWP_Integrity {
 		// Lazy self-heal, deliberately on init and not on plugins_loaded: scheduling
 		// runs the cron_schedules filter, which other code translates — doing that
 		// before init trips WP 6.7+'s "textdomain loaded too early" notice. Matches
-		// how SecurityWP_Autoblock defers its own sync.
+		// how the vulnerability scan defers its own sync.
 		add_action( 'init', array( __CLASS__, 'boot' ), 11 );
 	}
 

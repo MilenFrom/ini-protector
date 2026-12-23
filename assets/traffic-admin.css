@@ -63,3 +63,4 @@
 .secwp-legend-list li .secwp-badge { flex:0 0 auto; min-width:78px; text-align:center; }
 .secwp-legend-text { color:#3c434a; font-size:13px; line-height:1.5; }
 @media (max-width:782px){ .secwp-totals, .secwp-totals-6 { grid-template-columns:repeat(2,1fr); } }
+.secwp-visitor-ip-banner { margin:0 0 18px; }

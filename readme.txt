@@ -4,7 +4,7 @@ Tags: security, hardening, file integrity, two-factor, login
 Requires at least: 5.7
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.12.1
+Stable tag: 1.13.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -43,14 +43,13 @@ is an independent toggle, grouped into three areas:
 * ALTCHA proof-of-work login captcha (self-hosted, no third-party calls).
 * Traffic monitor — records incoming requests so suspicious activity is visible,
   with a per-IP drill-down. Defaults to 90 days and 250,000 requests; saved limits
-  are preserved. Either limit can be disabled. The row cap preserves requests
-  inside the auto-block evaluation window, so the count can temporarily exceed it.
-* Auto-block escalation — a dedicated **IP Block** page that surfaces the
-  traffic monitor's suggested blocks for one-click review (Block Suggestion
-  System), and an optional **Auto-Block** mode that blocks offending IPs
-  automatically on an escalating temporary schedule (1h → 4h → 8h → 5 days →
-  2 weeks). Never issues a permanent block automatically; an allowlist and
-  verified search-engine bots are always exempt; quiet IPs decay back down.
+  are preserved. Either limit can be disabled. The row cap never deletes the last
+  24 hours, so the count can temporarily exceed it.
+* IP Block — a dedicated page that suggests addresses with many failed logins,
+  missing pages or probes in the last 24 hours. You decide what to block and for
+  how long, from 15 minutes to permanently. Nothing is blocked automatically.
+* Visitor IP Configuration — shows which address your visit is recorded under and
+  helps sites behind a proxy or CDN record the real one.
 * Vulnerability scan — a daily check of your installed plugins, themes, and
   WordPress core against the free WPVulnerability database (CC0, no API key).
   Findings appear on a dedicated page and on the dashboard, with an optional
@@ -101,21 +100,19 @@ is an independent toggle, grouped into three areas:
 
 * Head cleanup lives here, not in SeoWP — SeoWP keeps pure SEO concerns
   (titles, meta, schema, noindex directives).
-* Behind a reverse proxy or CDN, tell INI Protector which addresses your proxy
-  uses so it can read the real visitor IP safely:
+* Behind a reverse proxy or CDN, open INI Protector → Utilities → Visitor IP
+  Configuration. If the address shown there is not yours, visitors share one
+  address, and one visitor's failed logins can lock out others. Ask your host to
+  restore the visitor's address, or list your proxy on that screen or in
+  wp-config.php:
 
-      define( 'SECWP_TRUSTED_PROXIES', '173.245.48.0/20, 2400:cb00::/32' );
+      define( 'INIPR_TRUSTED_PROXIES', '203.0.113.10, 2001:db8::/32' );
 
   X-Forwarded-For is then read only when the connection actually comes from
-  one of those addresses, from the trusted end — so a visitor who
-  reaches your origin directly cannot claim to be someone else, evade an IP
-  block, or get an innocent IP blocked. Without this, client IPs come from the
-  socket peer, which cannot be forged. Security → Scan reports which mode you
-  are in. The older SECWP_TRUST_PROXY constant still works but cannot check who
-  sent the header; replace it when you can. CF-Connecting-IP is read only if
-  you also define( 'SECWP_TRUST_CF_CONNECTING_IP', true ) — do that only when
-  every declared proxy is Cloudflare, since other proxies pass it through as
-  the visitor sent it.
+  one of those addresses, from the trusted end — so a visitor who reaches your
+  server directly cannot claim to be someone else. An empty value switches the
+  list off, which is the way back in if a wrong list locks you out.
+  Server examples: https://github.com/MilenFrom/ini-protector/blob/main/docs/visitor-ip.md
 
 == External services ==
 
@@ -144,6 +141,16 @@ Build instructions are in that project's README and package.json.
 The widget runs locally in the browser; no ALTCHA service account is required.
 
 == Changelog ==
+
+= 1.13.0 =
+* Removed: **automatic IP blocking.** Offices, mobile networks and CDNs share addresses, and one wrong block could shut out everybody behind one. If it was on, a notice tells you. Blocks it already made end on their own. Login, two-factor and site-password limits are unchanged, and suspicious addresses are still suggested for you to decide.
+* New: **every block asks first.** One screen shows the address, why it was suggested and who else it may affect, and lets you choose 15 minutes, 1 hour, 24 hours (preselected), 7 days or permanent. Before, a block made by hand was always permanent. Existing blocks keep their end date.
+* New: **Visitor IP Configuration** under Utilities. It shows the address your visit is recorded under, gives you a message for your host, and lets you list your proxy or CDN without editing wp-config.php, with a preview before saving. Other screens show a warning only when something looks wrong.
+* Block suggestions look at the last 24 hours instead of 7 days, and a large number of ordinary requests is no longer a reason to suggest a block or call a visitor suspicious.
+* The traffic monitor counts only logins that failed, on any login form. Before, successful logins and passwords for protected posts counted as attacks. Attempts refused by a lockout or a wrong two-factor code are included.
+* **Please update wp-config.php** if it contains one of these; the dashboard tells you if it does. `SECWP_TRUST_PROXY` lets visitors choose their own address, so replace it with a proxy list now. `SECWP_TRUST_CF_CONNECTING_IP` is no longer needed. `SECWP_TRUSTED_PROXIES` is now `INIPR_TRUSTED_PROXIES`, and `SECWP_VULN_API_BASE` is now `INIPR_VULN_API_BASE`. All four old settings work until 2.0.
+* `wp secwp` commands now print a warning and will be removed in 2.0. Use `wp inipr`. This replaces the note under 1.11.0 that scripts need no change.
+* The trusted proxy list is part of exported settings and is highlighted on import, because the right list for one server can be wrong for another. Settings files from older versions still work; their automatic-blocking settings are skipped.
 
 = 1.12.1 =
 * Security: **if you use "Mask login URL", please update soon.** Several standard WordPress addresses still sent signed-out visitors on to the secret login page, and the form on password-protected posts contained its address. Both are fixed. Your login address does not change; if you think someone may have found it, choose a new slug after updating.
@@ -243,3 +250,8 @@ The widget runs locally in the browser; no ALTCHA service account is required.
 
 = Earlier versions =
 The changelog for 1.8.2 and earlier is in `changelog.txt`, shipped with the plugin.
+
+== Upgrade Notice ==
+
+= 1.13.0 =
+Automatic IP blocking is removed; you now confirm every block and choose how long it lasts. If wp-config.php contains SECWP_TRUST_PROXY, please replace it under Utilities, Visitor IP Configuration.

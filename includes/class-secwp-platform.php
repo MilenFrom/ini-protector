@@ -123,7 +123,7 @@ class SecurityWP_Platform {
 			'events'         => self::get_events(),
 			'traffic'        => self::traffic( $params ),
 			'vulnerabilities' => self::vulnerabilities(),
-			'autoblock'      => self::autoblock(),
+			'autoblock'      => array( 'enabled' => false ), // Removed in 1.13.0; the panel still reads the key.
 			'file_integrity' => self::file_integrity(),
 			'two_factor'     => self::two_factor(),
 		);
@@ -217,40 +217,6 @@ class SecurityWP_Platform {
 			'files_truncated'   => (bool) $r['files_truncated'],
 			'alert'             => (array) $r['alert'],
 			'changes'           => array_values( (array) $r['changes'] ),
-		);
-	}
-
-	/**
-	 * Auto-block escalation state for the panel. Read-only projection — the cron
-	 * owns evaluation, so the pull is side-effect-free. Additive key,
-	 * schema_version stays 1; auto-block events also flow through events[]
-	 * (`autoblock_temp`). No write surface: a panel "rescan / clear level" would
-	 * be a connector command, same boundary as Traffic's "Block this IP".
-	 *
-	 * Reports `mode` so the panel can distinguish suggest-only (Block Suggestion
-	 * System) from enforce (Auto-Block), and the active escalation entries.
-	 *
-	 * @return array
-	 */
-	private static function autoblock(): array {
-		if ( ! class_exists( 'SecurityWP_Autoblock' ) || ! SecurityWP_Autoblock::is_enabled() ) {
-			return array( 'enabled' => false );
-		}
-		$state   = SecurityWP_Autoblock::state();
-		$entries = array();
-		foreach ( $state as $ip => $rec ) {
-			$entries[] = array(
-				'ip'            => (string) $ip,
-				'level'         => (int) ( $rec['level'] ?? 0 ),
-				'last_block_at' => ! empty( $rec['last_block_at'] ) ? gmdate( 'c', (int) $rec['last_block_at'] ) : null,
-			);
-		}
-		return array(
-			'enabled'   => true,
-			'mode'      => SecurityWP_Autoblock::is_enforcing() ? 'enforce' : 'suggest',
-			'max_level' => SecurityWP_Autoblock::MAX_LEVEL,
-			'tracked'   => count( $entries ),
-			'entries'   => $entries,
 		);
 	}
 

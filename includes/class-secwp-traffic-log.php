@@ -53,6 +53,16 @@ class SecurityWP_Traffic_Log {
 	const MAX_WINDOW_DAYS = 365;
 
 	/**
+	 * How far back block suggestions look, in hours. Short on purpose: over a week an office or a
+	 * mobile network collects enough ordinary mistakes to look like an attack. The row cap never
+	 * deletes inside this window (see maybe_prune()), so suggestions always see all of it.
+	 */
+	const SUGGEST_HOURS = 24;
+
+	/** How a login submitted in this request ended: '' (none, or not decided), 'failed' or 'ok'. */
+	private static $login_result = '';
+
+	/**
 	 * A `created_at` cutoff for a window ending now and starting $seconds ago.
 	 *
 	 * Since schema 2, rows are written in UTC and compared in UTC. The site's local wall clock
@@ -239,6 +249,20 @@ class SecurityWP_Traffic_Log {
 		// Capture after the response is generated so we have the final status code and add no
 		// latency to the user's request. Late priority so other shutdown work runs first.
 		add_action( 'shutdown', array( $this, 'capture' ), 999 );
+		add_action( 'wp_login_failed', array( __CLASS__, 'login_failed' ), 10, 0 );
+		add_action( 'wp_login', array( __CLASS__, 'login_succeeded' ), 10, 0 );
+	}
+
+	/**
+	 * This request was a failed login. WordPress reports most of them; the login limiter and the
+	 * two-factor step refuse some before or after WordPress decides, and call this themselves.
+	 */
+	public static function login_failed(): void {
+		self::$login_result = 'failed';
+	}
+
+	public static function login_succeeded(): void {
+		self::$login_result = 'ok';
 	}
 
 	/** Should this request be skipped (not logged)? Keeps the firehose down and protects the channel. */
@@ -288,7 +312,7 @@ class SecurityWP_Traffic_Log {
 		// The hidden-login slug serves wp-login.php under another path; $pagenow says which.
 		$is_login = isset( $GLOBALS['pagenow'] ) && 'wp-login.php' === $GLOBALS['pagenow'];
 
-		list( $suspicious, $reason ) = self::assess( $method, $path, $status, $ua, $query, $is_login );
+		list( $suspicious, $reason ) = self::assess( $method, $path, $status, $ua, $query, $is_login, self::$login_result );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->insert(
@@ -317,7 +341,7 @@ class SecurityWP_Traffic_Log {
 	 *
 	 * @return array{0:bool,1:string} [ suspicious, reason ]
 	 */
-	private static function assess( string $method, string $path, int $status, string $ua, string $query = '', bool $is_login = false ): array {
+	private static function assess( string $method, string $path, int $status, string $ua, string $query = '', bool $is_login = false, string $login = '' ): array {
 		$p = strtolower( $path );
 		$q = strtolower( rawurldecode( $query ) );
 
@@ -344,9 +368,19 @@ class SecurityWP_Traffic_Log {
 			return array( true, 'user_enum' );
 		}
 
-		// A POST to wp-login.php is a login attempt (brute-force when repeated from one IP).
-		if ( 'POST' === $method && ( $is_login || false !== strpos( $p, 'wp-login.php' ) ) ) {
+		// Only a login that failed counts against the visitor (brute-force when repeated from one
+		// IP). A busy office signs in all day, and the same page also takes the password of a
+		// protected post and the first two-factor step.
+		if ( 'failed' === $login ) {
 			return array( true, 'login_post' );
+		}
+		if ( 'ok' === $login ) {
+			return array( false, 'login_ok' );
+		}
+		// Password resets and registrations use the login page too, and bots abuse both forms.
+		if ( 'POST' === $method && ( $is_login || false !== strpos( $p, 'wp-login.php' ) )
+			&& preg_match( '/(^|&)action=(lostpassword|retrievepassword|register)(&|$)/', $q ) ) {
+			return array( true, 'account_form' );
 		}
 
 		// 404s are how scanners walk a site; flag them so bursts are visible.
@@ -362,149 +396,9 @@ class SecurityWP_Traffic_Log {
 		return array( false, '' );
 	}
 
-	/**
-	 * The client IP, validated. Every IP-based decision in the plugin comes through here so the
-	 * log, the login limiter and the block list cannot disagree about who a visitor is.
-	 *
-	 * REMOTE_ADDR (the socket peer) is the default, because X-Forwarded-For / CF-Connecting-IP are
-	 * CLIENT-SUPPLIED and trivially spoofable — trusting them in a *security* log would let an
-	 * attacker forge their IP, evade a block, or get someone else's IP blocked instead.
-	 *
-	 * Sites behind a reverse proxy / CDN (where REMOTE_ADDR is the proxy) should declare the proxy
-	 * in wp-config.php:
-	 *
-	 *     define( 'SECWP_TRUSTED_PROXIES', '173.245.48.0/20, 2400:cb00::/32' );
-	 *
-	 * A forwarded header is then read ONLY when the socket peer is one of those addresses, which is
-	 * the part that makes it trustworthy: a visitor connecting directly to the origin cannot claim
-	 * to be someone else, because their peer address is not on the list.
-	 *
-	 * SECWP_TRUST_PROXY = true is the older, blunter opt-in and is still honoured, but it cannot
-	 * check who sent the header. It is treated as legacy: public addresses only (a real CDN never
-	 * forwards a private client IP), and the security scan flags it with the upgrade to make.
-	 */
+	/** The visitor's address (see SecurityWP_Visitor_IP, which every IP-based decision goes through). */
 	public static function client_ip(): string {
-		$peer      = SecurityWP_Input::remote_ip();
-		$forwarded = self::forwarded_ip( $peer );
-		if ( '' !== $forwarded ) {
-			return $forwarded;
-		}
-		return filter_var( $peer, FILTER_VALIDATE_IP ) ? $peer : '';
-	}
-
-	/** Trusted proxy addresses/ranges from wp-config, or an empty list. */
-	public static function trusted_proxies(): array {
-		if ( ! defined( 'SECWP_TRUSTED_PROXIES' ) ) {
-			return array();
-		}
-		$raw   = SECWP_TRUSTED_PROXIES;
-		$raw   = is_array( $raw ) ? implode( ',', $raw ) : (string) $raw;
-		$parts = preg_split( '/[\s,]+/', $raw, -1, PREG_SPLIT_NO_EMPTY );
-		return is_array( $parts ) ? $parts : array();
-	}
-
-	/** Is this address one of the declared proxies? Reuses the allowlist CIDR matcher. */
-	private static function is_trusted_proxy( string $ip, array $trusted ): bool {
-		if ( '' === $ip ) {
-			return false;
-		}
-		foreach ( $trusted as $entry ) {
-			if ( class_exists( 'SecurityWP_Autoblock' ) ) {
-				if ( SecurityWP_Autoblock::ip_matches( $ip, (string) $entry ) ) {
-					return true;
-				}
-			} elseif ( $ip === trim( (string) $entry ) ) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Header value as a list of trimmed candidates, left to right. */
-	private static function header_ips( string $key ): array {
-		if ( empty( $_SERVER[ $key ] ) || ! is_string( $_SERVER[ $key ] ) ) {
-			return array();
-		}
-		$raw = wp_unslash( $_SERVER[ $key ] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each candidate is validated as an IP below before use.
-		$out = array();
-		foreach ( explode( ',', $raw ) as $part ) {
-			$part = self::strip_port( trim( $part ) );
-			if ( '' !== $part ) {
-				$out[] = $part;
-			}
-		}
-		return $out;
-	}
-
-	/**
-	 * Some proxies (Azure Application Gateway, some IIS setups) forward the client with its
-	 * port: '203.0.113.7:51234' or '[2001:db8::1]:443'. Unstripped, that fails validation and
-	 * the walk gives up, which falls back to the proxy's own address for every visitor.
-	 */
-	private static function strip_port( string $candidate ): string {
-		if ( preg_match( '/^\[([0-9a-fA-F:.]+)\](?::\d{1,5})?$/', $candidate, $m ) ) {
-			return $m[1];
-		}
-		if ( preg_match( '/^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/', $candidate, $m ) ) {
-			return $m[1];
-		}
-		return $candidate; // Bare IPv4/IPv6, or garbage the caller rejects.
-	}
-
-	/**
-	 * The forwarded client address, or '' when none may be trusted.
-	 *
-	 * With SECWP_TRUSTED_PROXIES the peer must itself be a declared proxy, and X-Forwarded-For is
-	 * walked from the RIGHT — the end nearest us, which our own proxies wrote — stopping at the
-	 * first address that is not a known hop. Anything the client prepended sits to the left of
-	 * that and is never reached, which is exactly the forgery this closes.
-	 */
-	private static function forwarded_ip( string $peer ): string {
-		$trusted = self::trusted_proxies();
-
-		if ( $trusted ) {
-			if ( ! self::is_trusted_proxy( $peer, $trusted ) ) {
-				return ''; // Direct connection, or an undeclared proxy: headers mean nothing.
-			}
-			// CF-Connecting-IP is only meaningful when Cloudflare is the proxy that set it. Any
-			// other declared proxy (a local nginx, a load balancer) usually passes it through
-			// untouched, so trusting it there lets a client name any address. Opt in only when
-			// Cloudflare is the declared proxy; X-Forwarded-For below covers Cloudflare anyway.
-			if ( defined( 'SECWP_TRUST_CF_CONNECTING_IP' ) && SECWP_TRUST_CF_CONNECTING_IP ) {
-				foreach ( self::header_ips( 'HTTP_CF_CONNECTING_IP' ) as $candidate ) {
-					$candidate = SecurityWP_Input::normalize_ip( $candidate );
-					if ( '' !== $candidate ) {
-						return $candidate; // Single-valued and written by the edge.
-					}
-				}
-			}
-			foreach ( array_reverse( self::header_ips( 'HTTP_X_FORWARDED_FOR' ) ) as $candidate ) {
-				$candidate = SecurityWP_Input::normalize_ip( $candidate );
-				if ( '' === $candidate ) {
-					return ''; // Garbage in the chain: stop rather than guess past it.
-				}
-				if ( ! self::is_trusted_proxy( $candidate, $trusted ) ) {
-					return $candidate;
-				}
-			}
-			return '';
-		}
-
-		if ( defined( 'SECWP_TRUST_PROXY' ) && SECWP_TRUST_PROXY ) {
-			// Legacy mode: we cannot tell who sent the header, so at least refuse values a real
-			// CDN would never forward. A private or reserved address here is either a
-			// misconfiguration or someone trying to look like localhost to dodge a block.
-			foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR' ) as $key ) {
-				foreach ( self::header_ips( $key ) as $candidate ) {
-					if ( filter_var( $candidate, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
-						return SecurityWP_Input::normalize_ip( $candidate );
-					}
-					break; // Left-most only, as before.
-				}
-			}
-		}
-
-		return '';
+		return SecurityWP_Visitor_IP::client_ip();
 	}
 
 	/**
@@ -543,11 +437,11 @@ class SecurityWP_Traffic_Log {
 			);
 			if ( $min_keep ) {
 				// The cap is a STORAGE bound, not a licence to starve the feature that reads this
-				// table. Auto-block scores a fixed look-back window, so if the cap were allowed to
-				// cut into it, a busy site would silently hand the blocker a partial picture — and
-				// the busier the site, the less it would see, which is precisely backwards. Rows
+				// table. Block suggestions look back over a fixed window, so if the cap were allowed
+				// to cut into it, a busy site would silently judge visitors on a partial picture —
+				// and the busier the site, the less it would see, which is precisely backwards. Rows
 				// inside that window survive the cap; it catches up as soon as they age out.
-				$keep_since = self::cutoff( self::blocker_window_seconds() );
+				$keep_since = self::cutoff( self::protected_seconds() );
 				$wpdb->query(
 					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 					$wpdb->prepare( "DELETE FROM {$table} WHERE id <= %d AND created_at < %s", (int) $min_keep, $keep_since )
@@ -556,15 +450,9 @@ class SecurityWP_Traffic_Log {
 		}
 	}
 
-	/**
-	 * How far back the auto-block engine scores, in seconds.
-	 *
-	 * Read from the blocker itself rather than restated here, so the two cannot drift: if the
-	 * evaluation window is ever widened, the pruner protects the wider window automatically.
-	 */
-	private static function blocker_window_seconds(): int {
-		$hours = defined( 'SecurityWP_Autoblock::EVAL_HOURS' ) ? (int) SecurityWP_Autoblock::EVAL_HOURS : 24;
-		return max( 1, $hours ) * HOUR_IN_SECONDS;
+	/** The recent history the row cap may not delete, in seconds. */
+	private static function protected_seconds(): int {
+		return self::SUGGEST_HOURS * HOUR_IN_SECONDS;
 	}
 
 	/**
@@ -630,14 +518,15 @@ class SecurityWP_Traffic_Log {
 	/**
 	 * Build a threat summary over the last $hours: totals, top IPs by request and by suspicious
 	 * activity, top probed/404 paths, login-failure sources, a recent suspicious-event sample, and
-	 * suggested block rules. All read-only aggregation.
+	 * suggested block rules. All read-only aggregation. Suggestions always cover the last
+	 * SUGGEST_HOURS, whatever period the rest of the report covers.
 	 */
 	public static function summary( int $hours = 24, int $limit = 20 ): array {
 		if ( ! self::table_exists() ) {
 			return array( 'enabled' => false );
 		}
 		self::maybe_upgrade();
-		self::convert_batch(); // Runs from the 5-minute auto-block pass, so old rows convert steadily.
+		self::convert_batch();
 		global $wpdb;
 		$table  = self::table_name();
 		$hours  = max( 1, min( self::max_window_hours(), $hours ) );
@@ -663,23 +552,6 @@ class SecurityWP_Traffic_Log {
 			 GROUP BY ip ORDER BY suspicious DESC, requests DESC LIMIT %d",
 			$since, $limit
 		), ARRAY_A );
-
-		// The table above ranks by suspicious hits, so an IP flooding with clean requests is
-		// never in it once enough IPs have a 404 or two; the flood rule needs the busiest IPs.
-		$busiest = $wpdb->get_results( $wpdb->prepare(
-			"SELECT ip, COUNT(*) AS requests, SUM(suspicious) AS suspicious,
-			        SUM(status = 404) AS not_found, SUM(reason = 'login_post') AS login_attempts
-			 FROM {$table} WHERE created_at >= %s AND ip <> ''
-			 GROUP BY ip HAVING requests >= 1000 ORDER BY requests DESC LIMIT %d",
-			$since, $limit
-		), ARRAY_A );
-		$candidates = (array) $top_ips;
-		$listed     = array_flip( array_column( $candidates, 'ip' ) );
-		foreach ( (array) $busiest as $row ) {
-			if ( ! isset( $listed[ $row['ip'] ] ) ) {
-				$candidates[] = $row;
-			}
-		}
 
 		$top_paths = $wpdb->get_results( $wpdb->prepare(
 			"SELECT path, reason, COUNT(*) AS hits, COUNT(DISTINCT ip) AS ips
@@ -710,39 +582,33 @@ class SecurityWP_Traffic_Log {
 			'top_ips'      => array_map( array( __CLASS__, 'with_verdict' ), (array) $top_ips ),
 			'top_paths'    => array_map( array( __CLASS__, 'int_counts' ), (array) $top_paths ),
 			'recent'       => self::rows_local( (array) $recent, 'created_at' ),
-			'suggested'    => self::suggest_rules( $candidates ),
+			'suggested'    => self::suggestions( $limit ),
 		);
 	}
 
 	/**
-	 * Re-apply the suggestion rules to one IP's rows from $since_ts (Unix time) onward.
+	 * Addresses worth an administrator's attention: many failed logins, missing pages or probes in
+	 * the last SUGGEST_HOURS. Never request volume alone, which a busy shared address reaches
+	 * normally. Pass an address to judge only that one.
 	 *
-	 * Auto-Block uses this so an IP is judged only on what it did after its last block:
-	 * re-scoring the full window would count the hits that earned that block again and
-	 * climb the ladder on one old offense every time a short block expired.
-	 *
-	 * @return array{ip:string,reason:string,severity:string}|null The suggestion, or null if clean.
+	 * @return array<int,array{ip:string,reason:string,severity:string}>
 	 */
-	public static function suggestion_since( string $ip, int $since_ts ): ?array {
-		if ( ! self::table_exists() || '' === $ip ) {
-			return null;
+	public static function suggestions( int $limit = 25, string $ip = '' ): array {
+		if ( ! self::table_exists() ) {
+			return array();
 		}
 		self::maybe_upgrade();
 		global $wpdb;
 		$table = self::table_name();
-		$since = self::cutoff( max( 0, time() - $since_ts ) );
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
-		$row = $wpdb->get_row( $wpdb->prepare(
-			"SELECT ip, COUNT(*) AS requests, SUM(suspicious) AS suspicious,
-			        SUM(status = 404) AS not_found, SUM(reason = 'login_post') AS login_attempts
-			 FROM {$table} WHERE ip = %s AND created_at >= %s GROUP BY ip",
-			$ip, $since
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT ip, SUM(suspicious) AS suspicious, SUM(status = 404) AS not_found, SUM(reason = 'login_post') AS login_attempts
+			 FROM {$table} WHERE created_at >= %s AND ( %s = '' OR ip = %s )
+			 GROUP BY ip HAVING SUM(reason = 'login_post') >= 20 OR SUM(status = 404) >= 50 OR SUM(suspicious) >= 50
+			 ORDER BY SUM(suspicious) DESC LIMIT %d",
+			self::cutoff( self::SUGGEST_HOURS * HOUR_IN_SECONDS ), $ip, $ip, max( 1, min( 100, $limit ) )
 		), ARRAY_A );
-		if ( ! is_array( $row ) ) {
-			return null;
-		}
-		$out = self::suggest_rules( array( $row ) );
-		return $out[0] ?? null;
+		return self::suggest_rules( (array) $rows );
 	}
 
 	/**
@@ -787,7 +653,7 @@ class SecurityWP_Traffic_Log {
 
 		$reasons = $wpdb->get_results( $wpdb->prepare(
 			"SELECT reason, COUNT(*) AS hits FROM {$table}
-			 WHERE ip = %s AND created_at >= %s AND reason <> ''
+			 WHERE ip = %s AND created_at >= %s AND suspicious = 1 AND reason <> ''
 			 GROUP BY reason ORDER BY hits DESC",
 			$ip, $since
 		), ARRAY_A );
@@ -860,8 +726,8 @@ class SecurityWP_Traffic_Log {
 		$score   = 0;
 
 		if ( $logins >= 20 ) {
-			/* translators: %d: number of login attempts from this IP */
-			$signals[] = sprintf( _n( '%d login attempt (brute-force)', '%d login attempts (brute-force)', $logins, 'ini-protector' ), $logins );
+			/* translators: %d: number of failed logins from this IP */
+			$signals[] = sprintf( _n( '%d failed login (brute-force)', '%d failed logins (brute-force)', $logins, 'ini-protector' ), $logins );
 			$score    += ( $logins >= 50 ) ? 3 : 2;
 		}
 		if ( $not_found >= 50 ) {
@@ -875,9 +741,9 @@ class SecurityWP_Traffic_Log {
 			$score    += ( $suspicious >= 200 ) ? 3 : 1;
 		}
 		if ( $requests >= 1000 ) {
+			// Shown, but not held against the visitor: many people can share one address.
 			/* translators: %d: total number of requests from this IP */
-			$signals[] = sprintf( _n( '%d request (flooding)', '%d requests (flooding)', $requests, 'ini-protector' ), $requests );
-			$score    += 2;
+			$signals[] = sprintf( _n( '%d request (high volume)', '%d requests (high volume)', $requests, 'ini-protector' ), $requests );
 		}
 		// A single client rotating many user-agents is a classic bot tell.
 		if ( $ua_count >= 8 ) {
@@ -890,7 +756,7 @@ class SecurityWP_Traffic_Log {
 			$level = 'hostile';
 		} elseif ( $score >= 2 ) {
 			$level = 'suspicious';
-		} elseif ( $suspicious > 0 ) {
+		} elseif ( $suspicious > 0 || $requests >= 1000 ) {
 			$level = 'watch';
 		} else {
 			$level = 'clean';
@@ -935,8 +801,8 @@ class SecurityWP_Traffic_Log {
 	}
 
 	/**
-	 * Turn the worst offenders into suggested block rules. Suggestion-only — the connector does NOT
-	 * apply these in v1. A rule is suggested when an IP crosses an obvious-abuse threshold.
+	 * Turn the worst offenders into suggested block rules. Suggestion-only: nothing applies them
+	 * without an administrator. A rule is suggested when an IP crosses an obvious-abuse threshold.
 	 */
 	private static function suggest_rules( array $top_ips ): array {
 		$out = array();
@@ -945,19 +811,16 @@ class SecurityWP_Traffic_Log {
 			$suspicious  = (int) ( $row['suspicious'] ?? 0 );
 			$logins      = (int) ( $row['login_attempts'] ?? 0 );
 			$not_found   = (int) ( $row['not_found'] ?? 0 );
-			$requests    = (int) ( $row['requests'] ?? 0 );
 			if ( '' === $ip ) {
 				continue;
 			}
 			$why = '';
 			if ( $logins >= 20 ) {
-				$why = sprintf( '%d login attempts', $logins );
+				$why = sprintf( '%d failed logins', $logins );
 			} elseif ( $not_found >= 50 ) {
 				$why = sprintf( '%d 404s (scanning)', $not_found );
 			} elseif ( $suspicious >= 50 ) {
 				$why = sprintf( '%d suspicious requests', $suspicious );
-			} elseif ( $requests >= 1000 ) {
-				$why = sprintf( '%d requests (flooding)', $requests );
 			}
 			if ( '' !== $why ) {
 				$out[] = array(

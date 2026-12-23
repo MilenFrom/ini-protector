@@ -316,7 +316,6 @@ class SecurityWP_CLI_Integrity {
 	}
 }
 
-WP_CLI::add_command( 'secwp integrity', 'SecurityWP_CLI_Integrity' );
 
 /**
  * Inspect and reset two-factor authentication. The break-glass path when a phone is lost.
@@ -460,7 +459,6 @@ class SecurityWP_CLI_2FA {
 	}
 }
 
-WP_CLI::add_command( 'secwp 2fa', 'SecurityWP_CLI_2FA' );
 
 /**
  * Rotate and inspect the salt behind the masked ?ver= on CSS and JS URLs.
@@ -583,7 +581,6 @@ class SecurityWP_CLI_Asset_Salt {
 	}
 }
 
-WP_CLI::add_command( 'secwp asset-salt', 'SecurityWP_CLI_Asset_Salt' );
 
 /**
  * Export, import and undo INI Protector settings — the same file and rules as
@@ -672,7 +669,7 @@ class SecurityWP_CLI_Settings {
 		}
 		WP_CLI::log( sprintf( 'From %s (INI Protector %s, %s). Secrets %s.', $parsed['site'] ?: 'unknown site', $parsed['plugin_version'] ?: '?', $parsed['exported_at'] ?: 'unknown time', $parsed['secrets_included'] ? 'included' : 'not included — this site keeps its own' ) );
 		if ( $parsed['ignored'] ) {
-			WP_CLI::warning( 'Not known to this version, skipped: ' . implode( ', ', $parsed['ignored'] ) );
+			WP_CLI::warning( 'Not accepted by this version, skipped: ' . implode( ', ', $parsed['ignored'] ) );
 		}
 		$rows = SecurityWP_Settings_Transfer::diff( $parsed );
 		if ( ! $rows ) {
@@ -731,11 +728,17 @@ class SecurityWP_CLI_Settings {
 	}
 }
 
-// Public name is `wp inipr`; `wp secwp` (the plugin's former name) stays as an alias.
-foreach ( array( 'inipr', 'secwp' ) as $secwp_cli_ns ) {
-	WP_CLI::add_command( $secwp_cli_ns . ' settings', 'SecurityWP_CLI_Settings' );
+// The public name is `wp inipr`. `wp secwp`, from before the plugin was renamed, runs the same
+// commands with a warning until SecurityWP_Old_Names::REMOVED_IN.
+foreach (
+	array(
+		'integrity'  => 'SecurityWP_CLI_Integrity',
+		'2fa'        => 'SecurityWP_CLI_2FA',
+		'asset-salt' => 'SecurityWP_CLI_Asset_Salt',
+		'settings'   => 'SecurityWP_CLI_Settings',
+	) as $secwp_cli_name => $secwp_cli_class
+) {
+	WP_CLI::add_command( 'inipr ' . $secwp_cli_name, $secwp_cli_class );
+	WP_CLI::add_command( 'secwp ' . $secwp_cli_name, $secwp_cli_class, array( 'before_invoke' => array( 'SecurityWP_Old_Names', 'cli_warning' ) ) );
 }
-WP_CLI::add_command( 'inipr integrity', 'SecurityWP_CLI_Integrity' );
-WP_CLI::add_command( 'inipr 2fa', 'SecurityWP_CLI_2FA' );
-WP_CLI::add_command( 'inipr asset-salt', 'SecurityWP_CLI_Asset_Salt' );
-unset( $secwp_cli_ns );
+unset( $secwp_cli_name, $secwp_cli_class );

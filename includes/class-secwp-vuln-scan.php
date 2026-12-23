@@ -281,7 +281,7 @@ class SecurityWP_Vuln_Scan {
 	/** Build the WPVulnerability endpoint for a component (plain slug, not hashed). */
 	public static function endpoint_for( string $type, string $slug ): string {
 		$slug = ( 'core' === $type ) ? $slug : sanitize_title( $slug );
-		return trailingslashit( SECWP_VULN_API_BASE ) . $type . '/' . rawurlencode( $slug ) . '/';
+		return trailingslashit( INIPR_VULN_API_BASE ) . $type . '/' . rawurlencode( $slug ) . '/';
 	}
 
 	/**

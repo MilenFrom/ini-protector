@@ -68,7 +68,7 @@ try {
 		'features' => array(
 			'security_headers'   => array( 'config' => array( 'x_frame_value' => "DENY\r\nSet-Cookie: x=1" ) ),
 			'password_protect'   => array( 'on' => false, 'config' => array( 'message' => '<script>alert(1)</script>Hi' ) ),
-			'autoblock'          => array( 'config' => array( 'allowlist' => "203.0.113.7\nnot-an-ip\n198.51.100.0/24" ) ),
+			'visitor_ip'         => array( 'config' => array( 'trusted_proxies' => "203.0.113.7\nnot-an-ip\n198.51.100.0/24" ) ),
 			'limit_login'        => array( 'config' => array( 'max' => 'abc' ) ),
 			'vulnerability_scan' => array( 'on' => true ),
 		),
@@ -79,7 +79,7 @@ try {
 	secwp_st_check( count( $applied ) > 0, 'apply reports what changed' );
 	secwp_st_check( 'SAMEORIGIN' === SecurityWP_Features::get( 'security_headers', 'x_frame_value' ) || 'DENY' === SecurityWP_Features::get( 'security_headers', 'x_frame_value' ), 'header-injection value replaced by an allowed option' );
 	secwp_st_check( false === strpos( (string) SecurityWP_Features::get( 'password_protect', 'message' ), '<script' ), 'markup stripped from text field' );
-	secwp_st_check( "203.0.113.7\n198.51.100.0/24" === SecurityWP_Features::get( 'autoblock', 'allowlist' ), 'invalid allowlist entries dropped' );
+	secwp_st_check( array( '203.0.113.7', '198.51.100.0/24' ) === SecurityWP_Visitor_IP::saved() && array( 'visitor_ip: not-an-ip' ) === $parsed['ignored'], 'invalid proxy entries skipped and reported' );
 	secwp_st_check( 5 === SecurityWP_Features::get( 'limit_login', 'max' ), 'non-numeric number falls back to the field default, as in the form' );
 	secwp_st_check( 'source-site-pass' === SecurityWP_Features::get( 'password_protect', 'password' ) && 'hook-secret' === SecurityWP_Features::get( 'file_integrity', 'webhook_secret' ), 'secrets kept when the file has none' );
 	secwp_st_check( $header_before === SecurityWP_Features::get( 'security_headers', 'x_frame_options' ), 'checkbox absent from the file keeps its value' );

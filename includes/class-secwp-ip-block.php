@@ -39,13 +39,46 @@ class SecurityWP_IP_Block {
 	/* Where a block came from. */
 	const SOURCE_MANUAL     = 'manual';     // typed/clicked by an admin
 	const SOURCE_SUGGESTION = 'suggestion'; // admin clicked "Apply" on a suggestion
-	const SOURCE_AUTO       = 'auto';       // the escalation engine, in Auto-Block mode
+	const SOURCE_AUTO       = 'auto';       // made by Auto-Block before 1.13.0; no longer created
+
+	/** Durations an administrator can choose, in seconds; 0 = permanent. */
+	const DURATIONS        = array(
+		'15m'       => 15 * MINUTE_IN_SECONDS,
+		'1h'        => HOUR_IN_SECONDS,
+		'24h'       => DAY_IN_SECONDS,
+		'7d'        => 7 * DAY_IN_SECONDS,
+		'permanent' => 0,
+	);
+	const DEFAULT_DURATION = '24h';
+
+	/** Set when an update removed Auto-Block from a site that was blocking with it. */
+	const OPT_AUTOBLOCK_REMOVED = 'secwp_autoblock_removed';
 
 	public function register(): void {
 		// As early as practical, but after plugins are loaded so client_ip()
-		// (and SECWP_TRUST_PROXY) are available. 'init' at priority 0 is early
+		// (and the trusted proxy list) are available. 'init' at priority 0 is early
 		// enough to short-circuit before queries/templates run.
 		add_action( 'init', array( $this, 'maybe_block' ), 0 );
+		add_action( 'init', array( __CLASS__, 'retire_autoblock' ), 11 );
+	}
+
+	/**
+	 * Auto-Block was removed in 1.13.0. Clear the task it left behind, on whichever request comes
+	 * first after the update, so nothing depends on someone opening the dashboard. The task is only
+	 * there if the feature was on, and looking for it reads the already loaded cron option.
+	 *
+	 * Blocks it made are kept: they are ordinary temporary blocks and expire by themselves.
+	 */
+	public static function retire_autoblock(): void {
+		if ( ! wp_next_scheduled( 'secwp_autoblock_eval' ) ) {
+			return;
+		}
+		wp_clear_scheduled_hook( 'secwp_autoblock_eval' );
+		delete_option( 'secwp_autoblock_state' );
+		$config = (array) get_option( SecurityWP_Features::OPT_CONFIG, array() );
+		if ( ! empty( $config['autoblock']['enforce'] ) ) {
+			update_option( self::OPT_AUTOBLOCK_REMOVED, 1, false ); // It was protecting this site: say so.
+		}
 	}
 
 	/**
@@ -198,15 +231,16 @@ class SecurityWP_IP_Block {
 	}
 
 	/**
-	 * Convenience: block for a number of seconds from now. The escalation engine
-	 * uses this for its ladder (1h … 2w). A non-positive TTL falls back to a
-	 * permanent block rather than an instantly-expired no-op.
+	 * Block for one of the DURATIONS. Anything else is refused, never read as permanent.
 	 *
 	 * @return true|WP_Error
 	 */
-	public static function block_temp( string $ip, string $reason, int $ttl_seconds, string $source = self::SOURCE_AUTO ) {
-		$expires = $ttl_seconds > 0 ? time() + $ttl_seconds : 0;
-		return self::block( $ip, $reason, $expires, $source );
+	public static function block_for( string $ip, string $duration, string $reason, string $source = self::SOURCE_MANUAL ) {
+		if ( ! isset( self::DURATIONS[ $duration ] ) ) {
+			return new WP_Error( 'secwp_bad_duration', __( 'Choose how long the block should last.', 'ini-protector' ) );
+		}
+		$seconds = self::DURATIONS[ $duration ];
+		return self::block( $ip, $reason, $seconds > 0 ? time() + $seconds : 0, $source );
 	}
 
 	/** Remove an IP from the blocklist. */

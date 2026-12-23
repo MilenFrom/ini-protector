@@ -73,17 +73,20 @@ class SecurityWP_Security_Scan {
 			$debug_display ? 'WP_DEBUG_DISPLAY is on — errors may leak paths to visitors.' : 'Debug display is off.',
 			'Set WP_DEBUG_DISPLAY to false in wp-config.php for production.' );
 
-		// How the client IP is decided (it drives blocking, so forgery matters).
-		$trusted    = class_exists( 'SecurityWP_Traffic_Log' ) ? SecurityWP_Traffic_Log::trusted_proxies() : array();
-		$legacy     = defined( 'SECWP_TRUST_PROXY' ) && SECWP_TRUST_PROXY;
-		$proxy_warn = $legacy && ! $trusted;
-		$f[] = self::finding( 'forwarded_ip', 'Client IP cannot be forged', $proxy_warn ? 'warn' : 'pass',
-			$proxy_warn
-				? 'SECWP_TRUST_PROXY accepts X-Forwarded-For / CF-Connecting-IP without checking who sent it. A visitor reaching the origin directly can hide behind another IP, or get that IP blocked.'
-				: ( $trusted
-					? 'Forwarded headers are accepted only from the declared proxy addresses.'
-					: 'Client IPs come from the socket peer, which a visitor cannot forge.' ),
-			'Replace SECWP_TRUST_PROXY with SECWP_TRUSTED_PROXIES in wp-config.php, listing your proxy/CDN ranges — e.g. define( \'SECWP_TRUSTED_PROXIES\', \'173.245.48.0/20, 2400:cb00::/32\' );' );
+		// Where the visitor address comes from (limits and blocks depend on it). PHP cannot see
+		// whether the server in front is set up correctly, so this describes and never vouches.
+		$sources = array(
+			'constant'     => 'Forwarded headers are accepted only from the proxies listed in INIPR_TRUSTED_PROXIES.',
+			'old_constant' => 'Forwarded headers are accepted only from the proxies listed in SECWP_TRUSTED_PROXIES, which is now called INIPR_TRUSTED_PROXIES.',
+			'setting'      => 'Forwarded headers are accepted only from the proxies listed under Utilities, Visitor IP Configuration.',
+			'old_setting'  => 'SECWP_TRUST_PROXY accepts X-Forwarded-For / CF-Connecting-IP without checking who sent it. A visitor can choose the address they are recorded under, or get someone else blocked.',
+			'server'       => 'Visitor addresses are the ones the web server supplies. Behind a proxy or CDN that the server does not account for, many visitors share one address.',
+		);
+		$source  = SecurityWP_Visitor_IP::source();
+		$f[] = self::finding( 'forwarded_ip', 'Visitor IP addresses', 'old_setting' === $source ? 'warn' : 'pass', $sources[ $source ],
+			'old_setting' === $source
+				? sprintf( 'List your proxy under INI Protector, Utilities, Visitor IP Configuration, then delete SECWP_TRUST_PROXY from wp-config.php. It is removed in %s.', SecurityWP_Old_Names::REMOVED_IN )
+				: 'If the site is behind a proxy or CDN, check INI Protector, Utilities, Visitor IP Configuration.' );
 
 		// PHP version (EOL check, rough).
 		$php_ok = version_compare( PHP_VERSION, '8.1', '>=' );

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INI Protector
  * Description: Lightweight WordPress hardening — file integrity monitoring with off-server alerts, TOTP two-factor authentication, login masking & lockout, security headers, information-disclosure protection, user-enumeration prevention, ALTCHA captcha, head cleanup, feed/author privacy and more. Integrates with the INI WP control panel.
- * Version:     1.12.1
+ * Version:     1.13.0
  * Author:      ini software
  * Author URI:  https://iniwp.com
  * License:     GPL v2 or later
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SECWP_VERSION', '1.12.1' );
+define( 'SECWP_VERSION', '1.13.0' );
 define( 'SECWP_FILE', __FILE__ );
 define( 'SECWP_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECWP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -35,15 +35,18 @@ if ( ! defined( 'SECWP_CONNECTOR_NAMESPACE' ) ) {
 
 /* WPVulnerability database host (free, CC0, no API key). The Vulnerability Scan
    queries {base}/{plugin|theme|core}/{slug-or-version}/. Override per-install by
-   defining SECWP_VULN_API_BASE in wp-config.php (e.g. to self-host a mirror). */
-if ( ! defined( 'SECWP_VULN_API_BASE' ) ) {
-	define( 'SECWP_VULN_API_BASE', 'https://www.wpvulnerability.net' );
+   defining INIPR_VULN_API_BASE in wp-config.php (e.g. to self-host a mirror).
+   SECWP_VULN_API_BASE is its old name, accepted until 2.0. */
+if ( ! defined( 'INIPR_VULN_API_BASE' ) ) {
+	define( 'INIPR_VULN_API_BASE', defined( 'SECWP_VULN_API_BASE' ) ? SECWP_VULN_API_BASE : 'https://www.wpvulnerability.net' );
 }
 
 /* --- Includes ------------------------------------------------------------- */
 require_once SECWP_DIR . 'includes/class-secwp-input.php';
 require_once SECWP_DIR . 'includes/class-secwp-atomic.php';
 require_once SECWP_DIR . 'includes/class-secwp-features.php';
+require_once SECWP_DIR . 'includes/class-secwp-visitor-ip.php';
+require_once SECWP_DIR . 'includes/class-secwp-old-names.php';
 require_once SECWP_DIR . 'includes/class-secwp-tweaks.php';
 require_once SECWP_DIR . 'includes/class-secwp-security-headers.php';
 require_once SECWP_DIR . 'includes/class-secwp-hide-login.php';
@@ -57,7 +60,6 @@ require_once SECWP_DIR . 'includes/class-secwp-disable-comments.php';
 require_once SECWP_DIR . 'includes/class-secwp-author-slugs.php';
 require_once SECWP_DIR . 'includes/class-secwp-traffic-log.php';
 require_once SECWP_DIR . 'includes/class-secwp-ip-block.php';
-require_once SECWP_DIR . 'includes/class-secwp-autoblock.php';
 require_once SECWP_DIR . 'includes/class-secwp-security-scan.php';
 require_once SECWP_DIR . 'includes/class-secwp-manual-update.php';
 require_once SECWP_DIR . 'includes/class-secwp-admin.php';
@@ -100,11 +102,6 @@ add_action(
 		// Vulnerability scanner — registers its daily cron callback and lazily
 		// (re)syncs the schedule to the feature toggle. Works standalone.
 		( new SecurityWP_Vuln_Scan() )->register();
-
-		// Auto-block escalation engine — registers its 5-minute cron callback and
-		// lazily (re)syncs the schedule to the feature toggle. Decides only unless
-		// Enforce is on; SecurityWP_IP_Block enforces the temp blocks it writes.
-		( new SecurityWP_Autoblock() )->register();
 
 		// File integrity monitoring — registers its cron callback, heals the
 		// baseline table, and syncs the schedule to the configured frequency.
@@ -161,11 +158,7 @@ register_activation_hook(
 function secwp_deactivate_site( bool $switched = false ): void {
 	// Leave no orphaned cron behind.
 	wp_clear_scheduled_hook( 'secwp_vuln_scan' );
-	if ( class_exists( 'SecurityWP_Autoblock' ) ) {
-		SecurityWP_Autoblock::unschedule();
-	} else {
-		wp_clear_scheduled_hook( 'secwp_autoblock_eval' );
-	}
+	wp_clear_scheduled_hook( 'secwp_autoblock_eval' ); // Left by versions before 1.13.0.
 	if ( class_exists( 'SecurityWP_Integrity' ) ) {
 		SecurityWP_Integrity::unschedule();
 	} else {
