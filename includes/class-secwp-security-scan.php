@@ -85,7 +85,7 @@ class SecurityWP_Security_Scan {
 		$source  = SecurityWP_Visitor_IP::source();
 		$f[] = self::finding( 'forwarded_ip', 'Visitor IP addresses', 'old_setting' === $source ? 'warn' : 'pass', $sources[ $source ],
 			'old_setting' === $source
-				? sprintf( 'List your proxy under INI Protector, Utilities, Visitor IP Configuration, then delete SECWP_TRUST_PROXY from wp-config.php. It is removed in %s.', SecurityWP_Old_Names::UNSAFE_UNTIL )
+				? sprintf( 'List your proxy under INI Protector, Utilities, Visitor IP Configuration, then delete SECWP_TRUST_PROXY from wp-config.php. It is removed in %s.', SecurityWP_Old_Names::REMOVED_IN )
 				: 'If the site is behind a proxy or CDN, check INI Protector, Utilities, Visitor IP Configuration.' );
 
 		// PHP version (EOL check, rough).

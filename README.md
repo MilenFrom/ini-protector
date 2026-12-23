@@ -27,9 +27,9 @@ define( 'INIPR_TRUSTED_PROXIES', '203.0.113.10, 2001:db8::/32' );
 See [Visitor IP addresses](docs/visitor-ip.md) for sites behind a proxy or CDN,
 including server configuration and how to recover from a lockout.
 
-Old names: `SECWP_TRUSTED_PROXIES` and `SECWP_VULN_API_BASE` work until 2.0.
-`SECWP_TRUST_PROXY` and `SECWP_TRUST_CF_CONNECTING_IP` are unsafe and will be
-removed in 1.15.0. The dashboard shows a notice while any of them is in use.
+Old settings, all removed in 2.0: `SECWP_TRUSTED_PROXIES` and `SECWP_VULN_API_BASE`
+are renamed as above. `SECWP_TRUST_PROXY` and `SECWP_TRUST_CF_CONNECTING_IP` are
+unsafe, so replace them now. The dashboard shows a notice while any is in use.
 
 ## Traffic log sizing
 

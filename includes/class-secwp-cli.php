@@ -729,7 +729,7 @@ class SecurityWP_CLI_Settings {
 }
 
 // The public name is `wp inipr`. `wp secwp`, from before the plugin was renamed, runs the same
-// commands with a warning until SecurityWP_Old_Names::RENAMED_UNTIL.
+// commands with a warning until SecurityWP_Old_Names::REMOVED_IN.
 foreach (
 	array(
 		'integrity'  => 'SecurityWP_CLI_Integrity',

@@ -120,6 +120,6 @@ existing IP blocks may no longer match the same visitors. Review the block list.
 
 | In `wp-config.php` | What to do |
 | --- | --- |
-| `SECWP_TRUST_PROXY` | Accepts an address from anyone, so visitors can avoid limits or get someone else blocked. Use option 1 or 2 **before 1.15.0**, which removes it, then delete the line. |
-| `SECWP_TRUST_CF_CONNECTING_IP` | Delete the line. Cloudflare works through the proxy list without it. Removed in 1.15.0. |
-| `SECWP_TRUSTED_PROXIES` | Rename to `INIPR_TRUSTED_PROXIES`. The old name works until 2.0. |
+| `SECWP_TRUST_PROXY` | Accepts an address from anyone, so visitors can avoid limits or get someone else blocked. Use option 1 or 2 **now**, then delete the line. Removed in 2.0. |
+| `SECWP_TRUST_CF_CONNECTING_IP` | Delete the line. Cloudflare works through the proxy list without it. Removed in 2.0. |
+| `SECWP_TRUSTED_PROXIES` | Rename to `INIPR_TRUSTED_PROXIES`. Removed in 2.0. |

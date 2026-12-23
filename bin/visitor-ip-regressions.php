@@ -260,7 +260,7 @@ try {
 				$ok( 'old_setting' === SecurityWP_Visitor_IP::source() && '9.9.9.9' === secwp_vip_seen( $cdn, '9.9.9.9, 8.8.8.8' ), 'old proxy setting works as before (left-most address)' );
 				$ok( '1.2.3.4' === secwp_vip_seen( $cdn, '9.9.9.9', '1.2.3.4' ) && $cdn === secwp_vip_seen( $cdn, '10.0.0.9' ), 'header order and private-address rule unchanged' );
 				$ok( 'old_setting' === SecurityWP_Visitor_IP::concern(), 'banner explains the old setting' );
-				$ok( array( 'SECWP_TRUST_PROXY' ) === $names && false !== strpos( $notice, '1.15.0' ) && false !== strpos( $notice, 'ini-protector-utilities#secwp-visitor-ip' ), 'notice gives the deadline and links to the replacement' );
+				$ok( array( 'SECWP_TRUST_PROXY' ) === $names && false !== strpos( $notice, 'version 2.0' ) && false !== strpos( $notice, 'get around' ) && false !== strpos( $notice, 'ini-protector-utilities#secwp-visitor-ip' ), 'notice says why it is unsafe, when it goes, and links to the replacement' );
 				SecurityWP_Visitor_IP::save( array( $list ) );
 				$ok( 'setting' === SecurityWP_Visitor_IP::source() && '8.8.4.4' === secwp_vip_seen( '8.8.4.4', '9.9.9.9' ), 'a saved list replaces it at once' );
 				secwp_vip_seen( $cdn, '9.9.9.9' );
@@ -276,7 +276,7 @@ try {
 			case 'cf':
 				SecurityWP_Visitor_IP::save( array( $list ) );
 				$ok( '1.2.3.4' === secwp_vip_seen( $cdn, '9.9.9.9', '1.2.3.4' ) && '8.8.4.4' === secwp_vip_seen( '8.8.4.4', '', '1.2.3.4' ), 'CF-Connecting-IP opt-in works as before' );
-				$ok( array( 'SECWP_TRUST_CF_CONNECTING_IP' ) === $names && false !== strpos( $notice, '1.15.0' ), 'and is reported with its deadline' );
+				$ok( array( 'SECWP_TRUST_CF_CONNECTING_IP' ) === $names && false !== strpos( $notice, 'version 2.0' ), 'and is reported with its deadline' );
 				break;
 			case 'vuln_old':
 				$ok( 0 === strpos( SecurityWP_Vuln_Scan::endpoint_for( 'plugin', 'x' ), 'https://mirror.example.test/' ), 'old mirror name still works' );

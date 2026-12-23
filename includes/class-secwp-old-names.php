@@ -15,11 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SecurityWP_Old_Names {
 
-	/** The version that stops accepting renamed constants and `wp secwp`. */
-	const RENAMED_UNTIL = '2.0';
-
-	/** The version that drops the two settings that trust a header without a good reason to. */
-	const UNSAFE_UNTIL = '1.15.0';
+	/** The version that stops accepting all of them: old names, `wp secwp` and the unsafe settings. */
+	const REMOVED_IN = '2.0';
 
 	/**
 	 * Old names this site's wp-config.php still uses, each with what to do about it.
@@ -31,18 +28,18 @@ class SecurityWP_Old_Names {
 		foreach ( array( 'SECWP_TRUSTED_PROXIES' => 'INIPR_TRUSTED_PROXIES', 'SECWP_VULN_API_BASE' => 'INIPR_VULN_API_BASE' ) as $old => $new ) {
 			if ( defined( $old ) ) {
 				/* translators: 1: old constant name, 2: new constant name, 3: version number. */
-				$out[ $old ] = sprintf( __( '%1$s is now called %2$s. The old name stops working in version %3$s.', 'ini-protector' ), $old, $new, self::RENAMED_UNTIL );
+				$out[ $old ] = sprintf( __( '%1$s is now called %2$s. The old name stops working in version %3$s.', 'ini-protector' ), $old, $new, self::REMOVED_IN );
 			}
 		}
 		if ( defined( 'SECWP_TRUST_PROXY' ) && SECWP_TRUST_PROXY ) {
 			$out['SECWP_TRUST_PROXY'] = 'old_setting' === SecurityWP_Visitor_IP::source()
 				/* translators: %s: version number. */
-				? sprintf( __( 'SECWP_TRUST_PROXY lets visitors choose the IP address they are recorded under. It will be removed in version %s. List your proxy’s addresses under Visitor IP Configuration before then, or your visitors may all share one address and lock each other out.', 'ini-protector' ), self::UNSAFE_UNTIL )
+				? sprintf( __( 'SECWP_TRUST_PROXY lets visitors choose the IP address they are recorded under, so they can get around login limits and blocks. Please replace it now: list your proxy’s addresses under Visitor IP Configuration, then delete the line. It will be removed in version %s, and without a list your visitors may then all share one address and lock each other out.', 'ini-protector' ), self::REMOVED_IN )
 				: __( 'SECWP_TRUST_PROXY no longer does anything here, because a trusted proxy list is in use. You can delete the line.', 'ini-protector' );
 		}
 		if ( defined( 'SECWP_TRUST_CF_CONNECTING_IP' ) && SECWP_TRUST_CF_CONNECTING_IP ) {
 			/* translators: %s: version number. */
-			$out['SECWP_TRUST_CF_CONNECTING_IP'] = sprintf( __( 'SECWP_TRUST_CF_CONNECTING_IP will be removed in version %s. Cloudflare also works without it, through the trusted proxy list, so you can delete the line.', 'ini-protector' ), self::UNSAFE_UNTIL );
+			$out['SECWP_TRUST_CF_CONNECTING_IP'] = sprintf( __( 'SECWP_TRUST_CF_CONNECTING_IP will be removed in version %s. Cloudflare also works without it, through the trusted proxy list, so you can delete the line.', 'ini-protector' ), self::REMOVED_IN );
 		}
 		return $out;
 	}
@@ -76,6 +73,6 @@ class SecurityWP_Old_Names {
 			return;
 		}
 		$said = true;
-		WP_CLI::warning( sprintf( '"wp secwp" is now "wp inipr". The old name stops working in version %s.', self::RENAMED_UNTIL ) );
+		WP_CLI::warning( sprintf( '"wp secwp" is now "wp inipr". The old name stops working in version %s.', self::REMOVED_IN ) );
 	}
 }

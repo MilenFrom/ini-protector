@@ -148,7 +148,7 @@ The widget runs locally in the browser; no ALTCHA service account is required.
 * New: **Visitor IP Configuration** under Utilities. It shows the address your visit is recorded under, gives you a message for your host, and lets you list your proxy or CDN without editing wp-config.php, with a preview before saving. Other screens show a warning only when something looks wrong.
 * Block suggestions look at the last 24 hours instead of 7 days, and a large number of ordinary requests is no longer a reason to suggest a block or call a visitor suspicious.
 * The traffic monitor counts only logins that failed, on any login form. Before, successful logins and passwords for protected posts counted as attacks. Attempts refused by a lockout or a wrong two-factor code are included.
-* **Please update wp-config.php** if it contains one of these. The dashboard tells you if it does. `SECWP_TRUST_PROXY` lets visitors choose their own address and will be removed in 1.15.0, together with `SECWP_TRUST_CF_CONNECTING_IP`. `SECWP_TRUSTED_PROXIES` is now `INIPR_TRUSTED_PROXIES`, and `SECWP_VULN_API_BASE` is now `INIPR_VULN_API_BASE`; the old names work until 2.0.
+* **Please update wp-config.php** if it contains one of these; the dashboard tells you if it does. `SECWP_TRUST_PROXY` lets visitors choose their own address, so replace it with a proxy list now. `SECWP_TRUST_CF_CONNECTING_IP` is no longer needed. `SECWP_TRUSTED_PROXIES` is now `INIPR_TRUSTED_PROXIES`, and `SECWP_VULN_API_BASE` is now `INIPR_VULN_API_BASE`. All four old settings work until 2.0.
 * `wp secwp` commands now print a warning and will be removed in 2.0. Use `wp inipr`. This replaces the note under 1.11.0 that scripts need no change.
 * The trusted proxy list is part of exported settings and is highlighted on import, because the right list for one server can be wrong for another. Settings files from older versions still work; their automatic-blocking settings are skipped.
 
@@ -254,4 +254,4 @@ The changelog for 1.8.2 and earlier is in `changelog.txt`, shipped with the plug
 == Upgrade Notice ==
 
 = 1.13.0 =
-Automatic IP blocking is removed; you now confirm every block and choose how long it lasts. If wp-config.php contains SECWP_TRUST_PROXY, set up Visitor IP Configuration before 1.15.0.
+Automatic IP blocking is removed; you now confirm every block and choose how long it lasts. If wp-config.php contains SECWP_TRUST_PROXY, please replace it under Utilities, Visitor IP Configuration.

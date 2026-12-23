@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-23T07:44:10+00:00\n"
+"POT-Creation-Date: 2026-12-23T07:59:22+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: ini-protector\n"
@@ -1116,32 +1116,32 @@ msgid "The downloaded package does not match the selected INI Protector release.
 msgstr ""
 
 #. translators: 1: old constant name, 2: new constant name, 3: version number.
-#: includes/class-secwp-old-names.php:34
+#: includes/class-secwp-old-names.php:31
 #, php-format
 msgid "%1$s is now called %2$s. The old name stops working in version %3$s."
 msgstr ""
 
 #. translators: %s: version number.
-#: includes/class-secwp-old-names.php:40
+#: includes/class-secwp-old-names.php:37
 #, php-format
-msgid "SECWP_TRUST_PROXY lets visitors choose the IP address they are recorded under. It will be removed in version %s. List your proxy’s addresses under Visitor IP Configuration before then, or your visitors may all share one address and lock each other out."
+msgid "SECWP_TRUST_PROXY lets visitors choose the IP address they are recorded under, so they can get around login limits and blocks. Please replace it now: list your proxy’s addresses under Visitor IP Configuration, then delete the line. It will be removed in version %s, and without a list your visitors may then all share one address and lock each other out."
 msgstr ""
 
-#: includes/class-secwp-old-names.php:41
+#: includes/class-secwp-old-names.php:38
 msgid "SECWP_TRUST_PROXY no longer does anything here, because a trusted proxy list is in use. You can delete the line."
 msgstr ""
 
 #. translators: %s: version number.
-#: includes/class-secwp-old-names.php:45
+#: includes/class-secwp-old-names.php:42
 #, php-format
 msgid "SECWP_TRUST_CF_CONNECTING_IP will be removed in version %s. Cloudflare also works without it, through the trusted proxy list, so you can delete the line."
 msgstr ""
 
-#: includes/class-secwp-old-names.php:65
+#: includes/class-secwp-old-names.php:62
 msgid "INI Protector: please update wp-config.php"
 msgstr ""
 
-#: includes/class-secwp-old-names.php:69
+#: includes/class-secwp-old-names.php:66
 msgid "Open Visitor IP Configuration"
 msgstr ""
 
