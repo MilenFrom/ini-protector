@@ -17,14 +17,19 @@ Optional, defined in `wp-config.php`:
 
 | Constant | Purpose |
 | --- | --- |
-| `SECWP_TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of your reverse proxy or CDN. Forwarded client-IP headers are honoured **only** when the connection comes from one of these, and `X-Forwarded-For` is read from the trusted end. Without it, client IPs come from the socket peer and cannot be forged. |
-| `SECWP_TRUST_CF_CONNECTING_IP` | Set to `true` to also read `CF-Connecting-IP` from a declared proxy. Only when every entry in `SECWP_TRUSTED_PROXIES` is Cloudflare: other proxies pass the header through as the visitor sent it. Not needed for Cloudflare in general, which also appends the visitor to `X-Forwarded-For`. |
-| `SECWP_TRUST_PROXY` | Legacy boolean form. Still honoured, but it cannot verify who sent the header, so it is limited to public addresses and reported as a warning by Security → Scan. Prefer `SECWP_TRUSTED_PROXIES`. |
-| `SECWP_VULN_API_BASE` | Override the vulnerability database endpoint. |
+| `INIPR_TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of your reverse proxy or CDN. Forwarded client-IP headers are honoured **only** when the connection comes from one of these, and `X-Forwarded-For` is read from the trusted end. Overrides the list in Utilities → Visitor IP Configuration; an empty value switches that list off. |
+| `INIPR_VULN_API_BASE` | Override the vulnerability database endpoint. |
 
 ```php
-define( 'SECWP_TRUSTED_PROXIES', '173.245.48.0/20, 2400:cb00::/32' );
+define( 'INIPR_TRUSTED_PROXIES', '203.0.113.10, 2001:db8::/32' );
 ```
+
+See [Visitor IP addresses](docs/visitor-ip.md) for sites behind a proxy or CDN,
+including server configuration and how to recover from a lockout.
+
+Old names: `SECWP_TRUSTED_PROXIES` and `SECWP_VULN_API_BASE` work until 2.0.
+`SECWP_TRUST_PROXY` and `SECWP_TRUST_CF_CONNECTING_IP` are unsafe and will be
+removed in 1.15.0. The dashboard shows a notice while any of them is in use.
 
 ## Traffic log sizing
 
@@ -32,9 +37,9 @@ The traffic monitor is bounded by two limits, and whichever is reached first
 applies: **90 days** of history and **250,000 requests** (roughly 90 MB). On a
 busy site the row cap is usually the one that bites. Either can be set to "no
 limit" in Configure → Traffic monitor; the Traffic page shows current usage and
-projects growth. Requests inside the auto-block evaluation window are never
-deleted by the row cap, so lowering it cannot starve automatic blocking. The
-row count can therefore temporarily exceed the configured cap. Existing saved
+projects growth. Requests from the last 24 hours are never deleted by the
+row cap, because block suggestions are based on them. The row count can
+therefore temporarily exceed the configured cap. Existing saved
 limits are preserved when upgrading.
 
 ## Stable updates
@@ -83,7 +88,7 @@ wp inipr settings import settings.json --yes
 wp inipr settings undo --yes
 ```
 
-`wp secwp …` remains an alias for every `wp inipr …` command.
+`wp secwp …` runs the same commands until 2.0, with a warning.
 
 ## Development installation
 

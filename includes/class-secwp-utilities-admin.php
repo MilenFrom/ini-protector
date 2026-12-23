@@ -256,11 +256,13 @@ class SecurityWP_Utilities_Admin {
 			home_url( '/' )
 		);
 		printf( '<p><textarea readonly rows="4" class="secwp-textarea" aria-label="%s">%s</textarea></p>', esc_attr__( 'Message for your host', 'ini-protector' ), esc_textarea( $message ) );
+		$ours   = 'https://github.com/MilenFrom/ini-protector/blob/main/docs/visitor-ip.md';
 		$guides = array(
 			'Nginx'      => 'https://nginx.org/en/docs/http/ngx_http_realip_module.html',
 			'Apache'     => 'https://httpd.apache.org/docs/2.4/mod/mod_remoteip.html',
-			'Cloudflare' => 'https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/',
-			__( 'Step by step, with checks', 'ini-protector' ) => 'https://github.com/MilenFrom/ini-protector/blob/main/docs/visitor-ip.md',
+			'LiteSpeed'  => $ours . '#litespeed-and-openlitespeed',
+			'Cloudflare' => $ours . '#cloudflare',
+			__( 'All steps, with checks', 'ini-protector' ) => $ours,
 		);
 		$links = array();
 		foreach ( $guides as $name => $url ) {

@@ -36,7 +36,16 @@ wp eval-file /path/to/ini-protector/bin/review-regressions.php
 wp eval-file /path/to/ini-protector/bin/salt-regressions.php
 wp eval-file /path/to/ini-protector/bin/altcha-woo-regressions.php
 wp eval-file /path/to/ini-protector/bin/hide-login-regressions.php
+wp eval-file /path/to/ini-protector/bin/settings-transfer-regressions.php
+wp eval-file /path/to/ini-protector/bin/visitor-ip-regressions.php
+wp eval-file /path/to/ini-protector/bin/ip-block-regressions.php
+wp eval-file /path/to/ini-protector/bin/login-log-regressions.php
+wp eval-file /path/to/ini-protector/bin/cli-names-regressions.php
 ```
+
+`visitor-ip-regressions.php` starts itself again for each `wp-config.php` constant it covers, and `cli-names-regressions.php` starts `wp` for each command, so both need WP-CLI to be able to launch processes.
+
+`login-log-regressions.php` also sends real HTTP requests. It needs MySQL or MariaDB: the attempt counters do not work on SQLite. Turn off PHP's OPcache, or wait for it, if you change code between runs.
 
 `hide-login-regressions.php` sends real HTTP requests to the site, so the server must be able to reach its own address. Run it on Apache as well as Nginx when changing login masking: Nginx may answer requests for missing `.php` files before WordPress sees them.
 

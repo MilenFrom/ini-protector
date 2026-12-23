@@ -600,14 +600,13 @@ class SecurityWP_Traffic_Log {
 		self::maybe_upgrade();
 		global $wpdb;
 		$table = self::table_name();
-		$where = '' === $ip ? "ip <> %s" : 'ip = %s';
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
 		$rows = $wpdb->get_results( $wpdb->prepare(
 			"SELECT ip, SUM(suspicious) AS suspicious, SUM(status = 404) AS not_found, SUM(reason = 'login_post') AS login_attempts
-			 FROM {$table} WHERE created_at >= %s AND {$where}
+			 FROM {$table} WHERE created_at >= %s AND ( %s = '' OR ip = %s )
 			 GROUP BY ip HAVING SUM(reason = 'login_post') >= 20 OR SUM(status = 404) >= 50 OR SUM(suspicious) >= 50
 			 ORDER BY SUM(suspicious) DESC LIMIT %d",
-			self::cutoff( self::SUGGEST_HOURS * HOUR_IN_SECONDS ), $ip, max( 1, min( 100, $limit ) )
+			self::cutoff( self::SUGGEST_HOURS * HOUR_IN_SECONDS ), $ip, $ip, max( 1, min( 100, $limit ) )
 		), ARRAY_A );
 		return self::suggest_rules( (array) $rows );
 	}

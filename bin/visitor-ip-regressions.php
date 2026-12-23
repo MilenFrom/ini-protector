@@ -116,6 +116,18 @@ try {
 		secwp_vip_check( 'internal' === SecurityWP_Visitor_IP::concern(), 'private address: banner' );
 		$html = secwp_vip_html( array( 'SecurityWP_Visitor_IP', 'banner' ) );
 		secwp_vip_check( false !== strpos( $html, 'ini-protector-utilities#secwp-visitor-ip' ), 'banner links to the settings section' );
+		$vip_state = get_option( SecurityWP_Features::OPT_STATE );
+		$settings  = new SecurityWP_Admin();
+		foreach ( array( array( array(), 0 ), array( array( 'limit_login' => true ), 1 ), array( array( 'limit_login' => true, 'password_protect' => true ), 2 ) ) as $vip_row ) {
+			update_option( SecurityWP_Features::OPT_STATE, $vip_row[0] );
+			secwp_vip_check( $vip_row[1] === substr_count( secwp_vip_html( array( $settings, 'render' ) ), 'secwp-visitor-ip-banner' ), 'settings screen: ' . $vip_row[1] . ' banner(s) beside the limits that are on' );
+		}
+		// The cards sit in a two-column grid, so a banner between them ends up beside another feature.
+		preg_match( '/<div class="secwp-feature-info">(?:(?!secwp-feature-info).)*?Limit login attempts(?:(?!<form).)*/s', secwp_vip_html( array( $settings, 'render' ) ), $vip_card );
+		secwp_vip_check( false !== strpos( $vip_card[0] ?? '', 'secwp-visitor-ip-banner' ), 'settings screen: the banner is inside its own card' );
+		secwp_vip_seen( '9.9.9.9' );
+		secwp_vip_check( false === strpos( secwp_vip_html( array( $settings, 'render' ) ), 'secwp-visitor-ip-banner' ), 'settings screen: no banner without a sign of a problem' );
+		update_option( SecurityWP_Features::OPT_STATE, $vip_state );
 
 		/* Settings screen. */
 		$screen = new SecurityWP_Utilities_Admin();

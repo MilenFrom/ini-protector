@@ -287,6 +287,7 @@ class SecurityWP_Admin {
 		$catalog    = SecurityWP_Features::catalog();
 		$state      = SecurityWP_Features::state();
 		$enabled    = count( array_filter( $state ) );
+		$ip_concern = SecurityWP_Visitor_IP::concern_text( SecurityWP_Visitor_IP::concern() );
 
 		$by_cat = array();
 		foreach ( $catalog as $key => $def ) {
@@ -333,6 +334,12 @@ class SecurityWP_Admin {
 							<span class="secwp-retention-warning">
 								<?php esc_html_e( 'History set to "Unlimited". The database may become large.', 'ini-protector' ); ?>
 								<a href="<?php echo esc_url( admin_url( 'admin.php?page=ini-protector-utilities#secwp-clean-traffic' ) ); ?>"><?php esc_html_e( 'Clean traffic history in Utilities', 'ini-protector' ); ?></a>
+							</span>
+						<?php endif; ?>
+						<?php if ( $on && '' !== $ip_concern && in_array( $key, array( 'limit_login', 'password_protect' ), true ) ) : // Both lock out by address, so a shared one matters most here. ?>
+							<span class="secwp-retention-warning secwp-visitor-ip-banner">
+								<?php echo esc_html( $ip_concern ); ?>
+								<a href="<?php echo esc_url( SecurityWP_Visitor_IP::settings_url() ); ?>"><?php esc_html_e( 'Check your configuration', 'ini-protector' ); ?></a>
 							</span>
 						<?php endif; ?>
 					</div>
