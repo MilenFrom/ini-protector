@@ -4,7 +4,7 @@ Tags: security, hardening, file integrity, two-factor, login
 Requires at least: 5.7
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.12.0
+Stable tag: 1.12.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -144,6 +144,11 @@ Build instructions are in that project's README and package.json.
 The widget runs locally in the browser; no ALTCHA service account is required.
 
 == Changelog ==
+
+= 1.12.1 =
+* Security: **if you use "Mask login URL", please update soon.** Several standard WordPress addresses still sent signed-out visitors on to the secret login page, and the form on password-protected posts contained its address. Both are fixed. Your login address does not change; if you think someone may have found it, choose a new slug after updating.
+* Correction: the 1.10.0 notes say `/wp-login.php/x` was closed. On some servers it still led to the secret address. It is closed now.
+* Links to the login page that your theme or another plugin publishes, such as "log in to comment" or the Meta widget, still contain the address so that visitors can use them.
 
 = 1.12.0 =
 * New: **ALTCHA for WooCommerce.** Five separate switches under ALTCHA → Configure add the challenge to the My Account login, registration and lost-password forms, to account creation during checkout, and to guest orders. All five are off until you turn them on, and existing ALTCHA settings are unchanged.
