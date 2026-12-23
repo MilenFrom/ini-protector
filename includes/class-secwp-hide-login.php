@@ -163,9 +163,8 @@ class SecurityWP_Hide_Login {
 
 		// 3b) On a single site core answers these two old addresses with a redirect to the
 		//     registration page, which our filters turn into the secret address. On multisite
-		//     wp-signup.php is a real page. Matched on the raw address, because
-		//     '//wp-signup.php' parses with an empty path.
-		if ( ! is_multisite() && preg_match( '#^[^?]*/wp-(signup|register)\.php(/|\?|$)#i', SecurityWP_Input::request_uri() ) ) {
+		//     wp-signup.php is a real page.
+		if ( ! is_multisite() && ( 'wp-signup.php' === $script || $this->is_old_registration_path() ) ) {
 			$this->bounce();
 		}
 
@@ -174,6 +173,18 @@ class SecurityWP_Hide_Login {
 		if ( is_admin() && ! in_array( $script, array( 'admin-ajax.php', 'admin-post.php' ), true ) ) {
 			$this->bounce();
 		}
+	}
+
+	/**
+	 * Does the address name wp-register.php (or wp-signup.php)? wp-register.php no longer exists
+	 * as a file, only as a rewrite rule, so running_script() cannot recognise it.
+	 *
+	 * Not request_path(): '//wp-register.php' parses with an empty path. The query is cut off
+	 * before decoding, or an encoded '?' would hide whatever follows it.
+	 */
+	private function is_old_registration_path(): bool {
+		$path = rawurldecode( explode( '?', SecurityWP_Input::request_uri(), 2 )[0] );
+		return 1 === preg_match( '~/wp-(signup|register)\.php(/|#|$)~i', $path );
 	}
 
 	/**

@@ -15,8 +15,16 @@ $check    = static function ( $condition, $message ) use ( &$failures ) {
 $slug     = 'inipr-' . strtolower( wp_generate_password( 12, false ) );
 $old      = array( get_option( 'secwp_features' ), get_option( 'secwp_features_config' ), get_option( 'users_can_register' ) );
 $request  = static function ( $path, $args = array() ) {
-	// Not home_url( $path ): that would collapse the '//' the cases below depend on.
-	$response = wp_remote_request( untrailingslashit( home_url() ) . $path, $args + array( 'redirection' => 0, 'timeout' => 20, 'sslverify' => false ) );
+	// Send the address exactly as written. home_url( $path ) collapses '//', and the HTTP
+	// library decodes '%73', which would quietly turn several cases below into plain ones.
+	$url = untrailingslashit( home_url() ) . $path;
+	$raw = static function ( $handle ) use ( $url ) {
+		curl_setopt( $handle, CURLOPT_URL, $url ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt
+		curl_setopt( $handle, CURLOPT_PATH_AS_IS, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt
+	};
+	add_action( 'http_api_curl', $raw );
+	$response = wp_remote_request( $url, $args + array( 'redirection' => 0, 'timeout' => 20, 'sslverify' => false ) );
+	remove_action( 'http_api_curl', $raw );
 	if ( is_wp_error( $response ) ) {
 		throw new RuntimeException( $path . ': ' . $response->get_error_message() );
 	}
@@ -52,6 +60,15 @@ try {
 		'//wp-register.php',
 		'/index.php/wp-register.php',
 		'/wp-register.php?cpage=1',
+		// Servers decode the path before picking the file; REQUEST_URI stays encoded.
+		'/wp-%73ignup.php',
+		'/wp-signup%2Ephp',
+		'//wp-%73ignup.php',
+		'/wp-%73ignup.php/x',
+		'/wp-%72egister.php',
+		'/wp-register%2Ephp',
+		'/x%3F/wp-register.php',
+		'/%77p-login.php',
 		'/wp-login.php/x',
 		'/index.php/wp-login.php',
 		'/wp-login.php',
