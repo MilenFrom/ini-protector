@@ -152,8 +152,19 @@ class SecurityWP_Hide_Login {
 		// real login or admin screen.
 		$script = $this->running_script();
 
-		// 3) Logged-out hit to the default login page → bounce to the redirect target.
+		// 3) Logged-out hit to the default login page → bounce to the redirect target. The one
+		//    exception is the form on a password-protected post, which core posts here.
 		if ( 'wp-login.php' === $script || ( isset( $GLOBALS['pagenow'] ) && 'wp-login.php' === $GLOBALS['pagenow'] ) ) {
+			if ( $this->is_post_password_request() ) {
+				return;
+			}
+			$this->bounce();
+		}
+
+		// 3b) On a single site core answers these two old addresses with a redirect to the
+		//     registration page, which our filters turn into the secret address. On multisite
+		//     wp-signup.php is a real page.
+		if ( ! is_multisite() && ( 'wp-signup.php' === $script || $this->is_old_registration_path() ) ) {
 			$this->bounce();
 		}
 
@@ -162,6 +173,34 @@ class SecurityWP_Hide_Login {
 		if ( is_admin() && ! in_array( $script, array( 'admin-ajax.php', 'admin-post.php' ), true ) ) {
 			$this->bounce();
 		}
+	}
+
+	/**
+	 * Does the address name wp-register.php (or wp-signup.php)? wp-register.php no longer exists
+	 * as a file, only as a rewrite rule, so running_script() cannot recognise it.
+	 *
+	 * Not request_path(): '//wp-register.php' parses with an empty path. The query is cut off
+	 * before decoding, or an encoded '?' would hide whatever follows it. The name may be followed
+	 * by anything: core trims paging, punctuation and encoded spaces before comparing it.
+	 */
+	private function is_old_registration_path(): bool {
+		$path = rawurldecode( explode( '?', SecurityWP_Input::request_uri(), 2 )[0] );
+		return 1 === preg_match( '~wp-(signup|register)\.php~i', $path );
+	}
+
+	/**
+	 * Is this a visitor submitting the password of a protected post?
+	 *
+	 * wp-login.php picks its action from $_REQUEST, then lets ?key and ?checkemail override it,
+	 * so all three are checked: anything else would open the login screen at its default address.
+	 */
+	private function is_post_password_request(): bool {
+		// phpcs:disable WordPress.Security.NonceVerification -- core's form has no nonce; values are only compared.
+		return isset( $_POST['post_password'], $_REQUEST['action'] )
+			&& is_string( $_POST['post_password'] )
+			&& 'postpass' === $_REQUEST['action']
+			&& ! isset( $_GET['key'] ) && ! isset( $_GET['checkemail'] );
+		// phpcs:enable
 	}
 
 	/** Basename of the PHP file serving this request ('' if unknown). */
@@ -188,17 +227,37 @@ class SecurityWP_Hide_Login {
 	}
 
 	public function filter_site_url( $url, $path ) {
+		// The password form on a protected post is public, so it must not carry the slug.
+		if ( is_string( $path ) && 0 === strpos( ltrim( $path, '/' ), 'wp-login.php?action=postpass' ) ) {
+			return $url;
+		}
 		if ( is_string( $path ) && 0 === strpos( ltrim( $path, '/' ), 'wp-login.php' ) ) {
 			return $this->swap( $url );
 		}
 		return $url;
 	}
 
+	/**
+	 * Core's login screen redirects to a bare 'wp-login.php?…', which has to become the slug.
+	 *
+	 * Only do that for someone already on the slug or signed in: core also redirects visitors to
+	 * a tidied copy of the address they typed, so '/index.php/wp-login.php' would be answered
+	 * with the secret one.
+	 *
+	 * auth_redirect() in wp-admin arrives here with the slug already in place. handle() bounces
+	 * those visitors, but the Customizer asks for a login before it runs, and a plugin can ask on
+	 * admin-post.php, which handle() lets through. 'reauth=1' is what tells a demand to log in
+	 * from a site deliberately linking to its login page.
+	 */
 	public function filter_redirect( $location ) {
-		if ( is_string( $location ) && false !== strpos( $location, 'wp-login.php' ) ) {
-			return $this->swap( $location );
+		if ( ! is_string( $location ) ) {
+			return $location;
 		}
-		return $location;
+		if ( self::slug() !== $this->request_path() && ! is_user_logged_in() ) {
+			$demands_login = is_admin() && false !== strpos( $location, 'reauth=1' ) && false !== strpos( $location, '/' . self::slug() );
+			return $demands_login ? $this->redirect_target() : $location;
+		}
+		return $this->swap( $location );
 	}
 
 	public function filter_login_url( $url ) {

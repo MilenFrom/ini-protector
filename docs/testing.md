@@ -35,7 +35,10 @@ wp eval-file /path/to/ini-protector/bin/smoke.php
 wp eval-file /path/to/ini-protector/bin/review-regressions.php
 wp eval-file /path/to/ini-protector/bin/salt-regressions.php
 wp eval-file /path/to/ini-protector/bin/altcha-woo-regressions.php
+wp eval-file /path/to/ini-protector/bin/hide-login-regressions.php
 ```
+
+`hide-login-regressions.php` sends real HTTP requests to the site, so the server must be able to reach its own address. Run it on Apache as well as Nginx when changing login masking: Nginx may answer requests for missing `.php` files before WordPress sees them.
 
 `altcha-woo-regressions.php` covers the WooCommerce ALTCHA switches. Its checkout cases need WooCommerce active and are skipped without it; run it both ways when changing that code.
 
