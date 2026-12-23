@@ -80,6 +80,7 @@ class SecurityWP_Limit_Login {
 			return;
 		}
 
+		SecurityWP_Traffic_Log::login_failed(); // WordPress never sees this attempt; the log should.
 		$error = new WP_Error( 'secwp_locked', $this->lockout_message() );
 		if ( function_exists( 'login_header' ) && function_exists( 'login_footer' ) ) {
 			login_header( __( 'Log In' ), '', $error );

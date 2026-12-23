@@ -37,7 +37,7 @@ class SecurityWP_Settings_Transfer {
 	 * Changes worth a second look before they are applied: they decide how people sign in,
 	 * who is let in, or who gets blocked. Shown highlighted in the preview.
 	 */
-	const SENSITIVE = array( 'hide_login', 'password_protect', 'two_factor', 'limit_login', 'autoblock', 'altcha', 'disable_rest_guests' );
+	const SENSITIVE = array( 'hide_login', 'password_protect', 'two_factor', 'limit_login', 'altcha', 'disable_rest_guests' );
 
 	/** The export document. Secrets only when asked for. */
 	public static function export( bool $include_secrets = false ): array {
@@ -55,6 +55,12 @@ class SecurityWP_Settings_Transfer {
 				$entry['config'] = $config;
 			}
 			$features[ $key ] = $entry;
+		}
+		// The trusted proxy list describes one server, so an empty one is left out: importing a
+		// file from a site without a proxy must not clear the list of a site that needs it.
+		$proxies = SecurityWP_Visitor_IP::saved();
+		if ( $proxies ) {
+			$features[ SecurityWP_Visitor_IP::CONFIG_KEY ] = array( 'config' => array( SecurityWP_Visitor_IP::FIELD => implode( "\n", $proxies ) ) );
 		}
 		return array(
 			'format'           => self::FORMAT,
@@ -99,6 +105,17 @@ class SecurityWP_Settings_Transfer {
 		$ignored  = array();
 		foreach ( $doc['features'] as $key => $entry ) {
 			$key = (string) $key;
+			if ( SecurityWP_Visitor_IP::CONFIG_KEY === $key ) {
+				$raw     = is_array( $entry ) && is_array( $entry['config'] ?? null ) ? ( $entry['config'][ SecurityWP_Visitor_IP::FIELD ] ?? '' ) : '';
+				$checked = SecurityWP_Visitor_IP::check( is_string( $raw ) ? $raw : '' );
+				if ( $checked['ok'] ) {
+					$features[ $key ] = array( 'config' => array( SecurityWP_Visitor_IP::FIELD => $checked['ok'] ) );
+				}
+				foreach ( array_merge( $checked['invalid'], $checked['broad'] ) as $refused ) {
+					$ignored[] = $key . ': ' . sanitize_text_field( substr( $refused, 0, 60 ) );
+				}
+				continue;
+			}
 			if ( ! isset( $catalog[ $key ] ) || ! is_array( $entry ) ) {
 				$ignored[] = sanitize_key( $key );
 				continue;
@@ -134,6 +151,21 @@ class SecurityWP_Settings_Transfer {
 		$state   = SecurityWP_Features::state();
 		$rows    = array();
 		foreach ( $parsed['features'] as $key => $entry ) {
+			if ( SecurityWP_Visitor_IP::CONFIG_KEY === $key ) {
+				$now   = SecurityWP_Visitor_IP::saved();
+				$after = $entry['config'][ SecurityWP_Visitor_IP::FIELD ];
+				if ( $now !== $after ) {
+					$rows[] = array(
+						'key'       => $key,
+						'label'     => __( 'Visitor IP Configuration', 'ini-protector' ),
+						'field'     => __( 'Trusted proxies', 'ini-protector' ),
+						'from'      => self::display( $now ),
+						'to'        => self::display( $after ),
+						'sensitive' => true, // The right list for one server can be wrong for another.
+					);
+				}
+				continue;
+			}
 			$def       = $catalog[ $key ];
 			$label     = (string) $def['label'];
 			$sensitive = in_array( $key, self::SENSITIVE, true );
@@ -192,6 +224,10 @@ class SecurityWP_Settings_Transfer {
 		);
 		$before = SecurityWP_Features::state();
 		foreach ( $parsed['features'] as $key => $entry ) {
+			if ( SecurityWP_Visitor_IP::CONFIG_KEY === $key ) {
+				SecurityWP_Visitor_IP::save( $entry['config'][ SecurityWP_Visitor_IP::FIELD ] );
+				continue;
+			}
 			if ( isset( $entry['on'] ) ) {
 				SecurityWP_Features::set( $key, $entry['on'] );
 			}

@@ -160,15 +160,6 @@ class SecurityWP_Features {
 					),
 				),
 			),
-			'autoblock'           => array(
-				'cat'    => 'security',
-				'label'  => 'Auto-block escalation',
-				'desc'   => 'Score offending IPs from the traffic monitor every 5 minutes and escalate temp blocks (1h → 4h → 8h → 5 days → 2 weeks). By default it only SUGGESTS blocks (review them on the IP Block page); tick “Enforce” to apply them automatically. Never issues a permanent block automatically; an IP that behaves drops a level after 30 quiet days. Requires the Traffic monitor.',
-				'fields' => array(
-					'enforce'   => array( 'type' => 'checkbox', 'label' => 'Enforce (Auto-Block mode)', 'default' => false, 'desc' => 'When OFF, the engine only suggests blocks on the IP Block page (Block Suggestion System). When ON, it applies the escalating temp blocks automatically. Leave OFF first and watch the suggestions for a while.' ),
-					'allowlist' => array( 'type' => 'textarea', 'label' => 'Never block these IPs / ranges', 'desc' => 'One IP or CIDR range per line (e.g. 203.0.113.7 or 203.0.113.0/24, IPv6 supported). Your office, monitoring, CDN, or payment-webhook IPs. Verified Googlebot/Bing/etc. are always exempt automatically.' ),
-				),
-			),
 			'vulnerability_scan'  => array(
 				'cat'    => 'security',
 				'label'  => 'Vulnerability scan',
@@ -386,10 +377,6 @@ class SecurityWP_Features {
 				continue;
 			}
 			$clean[ $fkey ] = self::sanitize_field( $def['type'], $values[ $fkey ], $def );
-			if ( 'allowlist' === $fkey ) {
-				$entries = preg_split( '/[\s,]+/', $clean[ $fkey ], -1, PREG_SPLIT_NO_EMPTY );
-				$clean[ $fkey ] = implode( "\n", array_filter( $entries, array( 'SecurityWP_Autoblock', 'valid_allowlist_entry' ) ) );
-			}
 		}
 
 		return $clean;
@@ -439,7 +426,7 @@ class SecurityWP_Features {
 				}
 				return array_values( array_unique( $clean ) );
 			case 'textarea':
-				// Multiline IP allowlists and excluded paths contain plain text only.
+				// Multiline settings such as excluded paths contain plain text only.
 				return sanitize_textarea_field( (string) $value );
 			case 'password':
 				// Don't run sanitize_text_field — it would strip characters valid in passwords.

@@ -29,6 +29,7 @@ class SecurityWP_Admin {
 		add_action( 'admin_post_secwp_check_updates', array( $this, 'check_updates' ) );
 		add_action( 'admin_action_secwp_install_update', array( 'SecurityWP_Manual_Update', 'install' ) );
 		add_action( 'admin_notices', array( $this, 'update_notice' ) );
+		add_action( 'admin_notices', array( 'SecurityWP_Old_Names', 'notice' ) );
 		add_action( 'network_admin_notices', array( $this, 'update_notice' ) );
 		add_action( 'after_plugin_row_' . SECWP_BASENAME, array( 'SecurityWP_Manual_Update', 'update_row' ) );
 		add_action( 'admin_print_styles-plugins.php', array( 'SecurityWP_Manual_Update', 'row_style' ) );
@@ -235,10 +236,6 @@ class SecurityWP_Admin {
 		// Schedule/clear the daily scan the moment the toggle flips.
 		if ( 'vulnerability_scan' === $key && class_exists( 'SecurityWP_Vuln_Scan' ) ) {
 			SecurityWP_Vuln_Scan::sync_schedule();
-		}
-		// Schedule/clear the 5-minute auto-block evaluation the moment it flips.
-		if ( SecurityWP_Autoblock::FEATURE_AUTOBLOCK === $key && class_exists( 'SecurityWP_Autoblock' ) ) {
-			( new SecurityWP_Autoblock() )->sync_schedule();
 		}
 		// Schedule/clear the integrity scan, and pick up a changed frequency, the
 		// moment the toggle or its config is saved.

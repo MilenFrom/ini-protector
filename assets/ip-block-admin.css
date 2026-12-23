@@ -16,8 +16,9 @@
 .secwp-block-add { display:flex; gap:8px; margin-bottom:14px; }
 .secwp-input { padding:6px 10px; border:1px solid #8c8f94; border-radius:4px; }
 .secwp-ip-link { text-decoration:none; }
-.secwp-mode { display:flex; align-items:center; gap:8px; padding:10px 14px; border-radius:4px; margin:0 0 18px; font-size:13px; border:1px solid; }
-.secwp-mode .dashicons { flex:0 0 auto; }
-.secwp-mode-off { background:#f6f7f7; border-color:#c3c4c7; color:#646970; }
-.secwp-mode-suggest { background:#fcf9e8; border-color:#f0e6b8; color:#7a5c00; }
-.secwp-mode-enforce { background:#edf7ed; border-color:#b8e0b8; color:#135e1e; }
+.secwp-confirm { border-collapse:collapse; margin:0 0 14px; }
+.secwp-confirm th { text-align:left; font-weight:600; font-size:13px; padding:4px 18px 4px 0; vertical-align:top; white-space:nowrap; }
+.secwp-confirm td { font-size:13px; padding:4px 0; }
+.secwp-ip-big { font-size:15px !important; }
+.secwp-card-body .notice { margin:0 0 14px; }
+.secwp-visitor-ip-banner { margin:0 0 18px; }

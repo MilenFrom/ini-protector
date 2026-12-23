@@ -30,3 +30,6 @@
 .secwp-import-diff tr.secwp-sensitive td { background:#fcf9e8; }
 .secwp-import-diff tr.secwp-sensitive td:first-child { box-shadow:inset 4px 0 0 #dba617; }
 .secwp-import-actions .button { margin-right:6px; }
+.secwp-textarea { width:100%; max-width:78ch; font-size:13px; }
+.secwp-pre { background:#f6f7f7; border:1px solid #dcdcde; border-radius:4px; padding:10px 14px; font-size:12px; max-width:78ch; overflow:auto; max-height:220px; }
+.secwp-cost p { margin:0 0 8px; }

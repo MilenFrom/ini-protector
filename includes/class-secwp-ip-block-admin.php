@@ -2,23 +2,18 @@
 /**
  * INI Protector → IP Block admin page.
  *
- * The home for blocking decisions, separate from the Traffic monitor (which is a
- * read-only forensics view). Three sections:
+ * The home for blocking decisions, separate from the Traffic monitor (which is a read-only
+ * forensics view):
  *
- *   1. Suggested by the system — IPs the traffic monitor flags as abuse
- *      candidates (SecurityWP_Traffic_Log::summary()['suggested']), with a
- *      one-click Apply. This finally renders data that was previously computed
- *      and only exposed to the platform pull.
+ *   1. Suggested by the system — addresses the traffic monitor flags as abusive.
  *   2. Currently blocked — the active blocklist, with Unblock.
- *   3. Manual add — block an IP by hand.
+ *   3. Manual add — block an address by hand.
  *
- * Phase 1: Apply creates a permanent block (same as a manual block) — the
- * temp-block escalation engine (1h→2w ladder) lands in Phase 2, after which the
- * proposed-duration column and the Auto-Block mode toggle become meaningful. See
- * ini-protector-block-suggestion-system.md.
+ * Every block, wherever it starts (a suggestion, the form here, the Traffic page), goes through
+ * the same confirmation, which says how many people it may affect and asks how long it should
+ * last. Nothing is blocked automatically: the plugin cannot tell how many people share an address.
  *
- * Blocking uses SecurityWP_IP_Block. Verdict badges reuse the same level→label
- * mapping as the Traffic page so the two views agree.
+ * Verdict badges reuse the same level→label mapping as the Traffic page so the two views agree.
  *
  * @package INI Protector
  */
@@ -32,9 +27,6 @@ class SecurityWP_IP_Block_Admin {
 	const SLUG = 'ini-protector-ipblock';
 	const CAP  = 'manage_options';
 
-	/** Look-back window (hours) used to compute suggestions on this page. */
-	const SUGGEST_HOURS = 168;
-
 	/** How many suggested rules to show. */
 	const SUGGEST_LIMIT = 25;
 
@@ -44,6 +36,34 @@ class SecurityWP_IP_Block_Admin {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
 		add_action( 'admin_menu', array( $this, 'menu' ), 21 );
 		add_action( 'admin_post_secwp_ipblock_action', array( $this, 'handle_action' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'autoblock_notice' ) );
+	}
+
+	/** The confirmation screen for blocking $ip. $extra: from (suggestion|traffic), hours, view. */
+	public static function confirm_url( string $ip, array $extra = array() ): string {
+		return add_query_arg( array_merge( array( 'page' => self::SLUG, 'block' => rawurlencode( $ip ) ), $extra ), admin_url( 'admin.php' ) );
+	}
+
+	/** Tell sites that were blocking automatically that this stopped. Shown until dismissed. */
+	public static function autoblock_notice(): void {
+		$screen = get_current_screen();
+		$here   = $screen && ( in_array( $screen->base, array( 'dashboard', 'plugins' ), true ) || false !== strpos( $screen->id, 'ini-protector' ) );
+		if ( ! $here || ! current_user_can( self::CAP ) || ! get_option( SecurityWP_IP_Block::OPT_AUTOBLOCK_REMOVED ) ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-warning"><p><strong>%s</strong> %s</p><form method="post" action="%s"><p><input type="hidden" name="action" value="secwp_ipblock_action" /><input type="hidden" name="do" value="dismiss_autoblock" />',
+			esc_html__( 'Automatic IP blocking was removed from INI Protector.', 'ini-protector' ),
+			esc_html__( 'It was on here. Many people can share one address, and it could shut all of them out. Login, two-factor and site-password limits still work, blocks it already made end on their own, and suspicious addresses are still suggested on the IP Block page for you to decide.', 'ini-protector' ),
+			esc_url( admin_url( 'admin-post.php' ) )
+		);
+		wp_nonce_field( 'secwp_ipblock_action' );
+		printf(
+			'<a class="button" href="%s">%s</a> <button type="submit" class="button-link">%s</button></p></form></div>',
+			esc_url( admin_url( 'admin.php?page=' . self::SLUG ) ),
+			esc_html__( 'Open IP Block', 'ini-protector' ),
+			esc_html__( 'Dismiss', 'ini-protector' )
+		);
 	}
 
 	public function enqueue( string $hook ): void {
@@ -74,40 +94,61 @@ class SecurityWP_IP_Block_Admin {
 		}
 		check_admin_referer( 'secwp_ipblock_action' );
 
-		$do  = isset( $_POST['do'] ) ? sanitize_key( wp_unslash( $_POST['do'] ) ) : '';
-		$ip  = isset( $_POST['ip'] ) ? sanitize_text_field( wp_unslash( $_POST['ip'] ) ) : '';
-		$msg = 'invalid';
+		$do   = isset( $_POST['do'] ) ? sanitize_key( wp_unslash( $_POST['do'] ) ) : '';
+		$ip   = isset( $_POST['ip'] ) ? sanitize_text_field( wp_unslash( $_POST['ip'] ) ) : '';
+		$from = isset( $_POST['from'] ) ? sanitize_key( wp_unslash( $_POST['from'] ) ) : '';
+		$args = array( 'page' => self::SLUG );
+		$msg  = 'invalid';
 
 		switch ( $do ) {
-			case 'apply':
-				// Applying a suggestion = a TEMPORARY block on the escalation ladder
-				// (1h → 2w), identical to an auto-block but human-triggered. It bumps
-				// the IP's escalation level, so a repeat offender keeps climbing and
-				// decay applies — no permanent suggestion-applied blocks.
-				$why = isset( $_POST['reason'] ) ? sanitize_text_field( wp_unslash( $_POST['reason'] ) ) : '';
-				if ( class_exists( 'SecurityWP_Autoblock' ) ) {
-					$res = SecurityWP_Autoblock::escalate( $ip, $why, SecurityWP_IP_Block::SOURCE_SUGGESTION );
+			case 'confirm_block':
+				$duration = isset( $_POST['duration'] ) ? sanitize_key( wp_unslash( $_POST['duration'] ) ) : '';
+				$why      = 'suggestion' === $from ? $this->suggested_reason( $ip ) : '';
+				if ( '' !== $why ) {
+					/* translators: %s: why the IP was suggested */
+					$reason = sprintf( __( 'Suggested: %s', 'ini-protector' ), $why );
 				} else {
-					// Defensive fallback (engine class somehow absent): a fixed 24h temp block.
-					$reason = '' !== $why
-						? sprintf( /* translators: %s: why the IP was suggested */ __( 'Suggested: %s', 'ini-protector' ), $why )
-						: __( 'Applied from suggestions', 'ini-protector' );
-					$res = SecurityWP_IP_Block::block_temp( $ip, $reason, DAY_IN_SECONDS, SecurityWP_IP_Block::SOURCE_SUGGESTION );
+					$reason = 'traffic' === $from ? __( 'Blocked from Traffic view', 'ini-protector' ) : __( 'Blocked from IP Block page', 'ini-protector' );
 				}
+				$res = SecurityWP_IP_Block::block_for( $ip, $duration, $reason, '' !== $why ? SecurityWP_IP_Block::SOURCE_SUGGESTION : SecurityWP_IP_Block::SOURCE_MANUAL );
 				$msg = is_wp_error( $res ) ? $res->get_error_code() : 'blocked';
+				if ( 'traffic' === $from ) {
+					$args = $this->traffic_args( $ip, $_POST );
+				}
 				break;
 			case 'block':
-				$res = SecurityWP_IP_Block::block( $ip, __( 'Blocked from IP Block page', 'ini-protector' ), 0, SecurityWP_IP_Block::SOURCE_MANUAL );
-				$msg = is_wp_error( $res ) ? $res->get_error_code() : 'blocked';
-				break;
+			case 'apply':
+				// A form from a page opened before the update: ask first, like everything else.
+				wp_safe_redirect( self::confirm_url( $ip, 'apply' === $do ? array( 'from' => 'suggestion' ) : array() ) );
+				exit;
 			case 'unblock':
 				SecurityWP_IP_Block::unblock( $ip );
 				$msg = 'unblocked';
 				break;
+			case 'dismiss_autoblock':
+				delete_option( SecurityWP_IP_Block::OPT_AUTOBLOCK_REMOVED );
+				$msg = 'dismissed';
+				break;
 		}
 
-		wp_safe_redirect( add_query_arg( array( 'page' => self::SLUG, 'secwp_msg' => $msg ), admin_url( 'admin.php' ) ) );
+		$args['secwp_msg'] = $msg;
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
 		exit;
+	}
+
+	/** Why the system suggests blocking this address right now, or ''. Never taken from the request. */
+	private function suggested_reason( string $ip ): string {
+		$ip = SecurityWP_Input::normalize_ip( $ip );
+		return '' === $ip ? '' : (string) ( SecurityWP_Traffic_Log::suggestions( 1, $ip )[0]['reason'] ?? '' );
+	}
+
+	/** Query arguments that lead back to the Traffic view a block was started from. */
+	private function traffic_args( string $ip, array $input ): array {
+		$args = array( 'page' => SecurityWP_Traffic_Admin::SLUG, 'hours' => isset( $input['hours'] ) && is_scalar( $input['hours'] ) ? (int) $input['hours'] : 24 );
+		if ( 'ip' === ( $input['view'] ?? '' ) && filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			$args['ip'] = $ip;
+		}
+		return $args;
 	}
 
 	/* --------------------------------------------------------------------- */
@@ -119,11 +160,15 @@ class SecurityWP_IP_Block_Admin {
 			return;
 		}
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only shows the confirmation; blocking needs its nonce.
+		if ( isset( $_GET['block'] ) && is_string( $_GET['block'] ) ) {
+			$this->render_confirm( sanitize_text_field( wp_unslash( $_GET['block'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+		delete_option( 'secwp_autoblock_state' ); // Left by versions before 1.13.0 where Auto-Block was off.
+
 		$monitor_on = class_exists( 'SecurityWP_Features' ) && SecurityWP_Features::is_on( 'traffic_log' );
-		$summary    = ( $monitor_on && class_exists( 'SecurityWP_Traffic_Log' ) )
-			? SecurityWP_Traffic_Log::summary( self::SUGGEST_HOURS, self::SUGGEST_LIMIT )
-			: array();
-		$suggested  = $summary['suggested'] ?? array();
+		$suggested  = $monitor_on ? SecurityWP_Traffic_Log::suggestions( self::SUGGEST_LIMIT ) : array();
 		$blocked    = SecurityWP_IP_Block::all();
 
 		// Don't suggest an IP that is already blocked (an expired temp block no longer is).
@@ -139,7 +184,7 @@ class SecurityWP_IP_Block_Admin {
 		echo '<h1 class="secwp-h1"><span class="dashicons dashicons-shield"></span> ' . esc_html__( 'IP Block', 'ini-protector' ) . '</h1>';
 		$this->notice();
 
-		$this->render_mode_banner();
+		SecurityWP_Visitor_IP::banner();
 		$this->render_suggested( $suggested, $monitor_on );
 		$this->render_blocklist( $blocked );
 
@@ -147,40 +192,98 @@ class SecurityWP_IP_Block_Admin {
 	}
 
 	/**
-	 * A one-line status of the escalation engine: off, suggest-only (Block
-	 * Suggestion System), or enforcing (Auto-Block). Links to the settings toggle.
+	 * The one screen every block goes through. It says who may be affected and asks for how long;
+	 * nothing is blocked until its form is sent.
 	 */
-	private function render_mode_banner(): void {
-		if ( ! class_exists( 'SecurityWP_Autoblock' ) ) {
+	private function render_confirm( string $raw ): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only; decides wording and where Cancel leads.
+		$from  = isset( $_GET['from'] ) ? sanitize_key( wp_unslash( $_GET['from'] ) ) : '';
+		$view  = isset( $_GET['view'] ) && 'ip' === $_GET['view'] ? 'ip' : '';
+		$hours = isset( $_GET['hours'] ) && is_scalar( $_GET['hours'] ) ? (int) $_GET['hours'] : 24;
+		// phpcs:enable
+		$ip   = SecurityWP_Input::normalize_ip( $raw );
+		$back = add_query_arg( 'traffic' === $from ? $this->traffic_args( $ip, array( 'hours' => $hours, 'view' => $view ) ) : array( 'page' => self::SLUG ), admin_url( 'admin.php' ) );
+
+		echo '<div class="wrap secwp-wrap">';
+		echo '<h1 class="secwp-h1"><span class="dashicons dashicons-shield"></span> ' . esc_html__( 'Block an IP address', 'ini-protector' ) . '</h1>';
+
+		$refused = '';
+		if ( '' === $ip ) {
+			$refused = __( 'That is not a valid IP address.', 'ini-protector' );
+		} elseif ( SecurityWP_IP_Block::current_ip() === $ip ) {
+			$refused = __( 'You can’t block your own current IP address.', 'ini-protector' );
+		}
+		if ( '' !== $refused ) {
+			printf( '<div class="notice notice-error inline"><p>%s</p></div><p><a class="button" href="%s">%s</a></p></div>', esc_html( $refused ), esc_url( $back ), esc_html__( 'Back', 'ini-protector' ) );
 			return;
 		}
-		// Escaped once here and reused in the three printf()s below; the escaping sniff cannot
-		// follow it through the variable, hence the per-line ignores there.
-		$settings = esc_url( admin_url( 'admin.php?page=ini-protector' ) );
-		if ( ! SecurityWP_Autoblock::is_enabled() ) {
-			printf(
-				'<div class="secwp-mode secwp-mode-off"><span class="dashicons dashicons-marker"></span> %s <a href="%s">%s</a></div>',
-				esc_html__( 'Auto-block escalation is off — these are manual blocks and one-off suggestions only.', 'ini-protector' ),
-				$settings, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_url()'d above.
-				esc_html__( 'Turn it on', 'ini-protector' )
-			);
-			return;
+
+		$why = 'suggestion' === $from ? $this->suggested_reason( $ip ) : '';
+		echo '<div class="secwp-card secwp-card-wide"><div class="secwp-card-body">';
+		echo '<table class="secwp-confirm"><tbody>';
+		printf( '<tr><th>%s</th><td><code class="secwp-ip-big">%s</code></td></tr>', esc_html__( 'IP address', 'ini-protector' ), esc_html( $ip ) );
+		if ( '' !== $why ) {
+			printf( '<tr><th>%s</th><td>%s</td></tr>', esc_html__( 'Why it was suggested', 'ini-protector' ), esc_html( $why ) );
 		}
-		if ( SecurityWP_Autoblock::is_enforcing() ) {
+		$current = SecurityWP_IP_Block::active()[ $ip ] ?? null;
+		if ( $current ) {
 			printf(
-				'<div class="secwp-mode secwp-mode-enforce"><span class="dashicons dashicons-shield-alt"></span> %s <a href="%s">%s</a></div>',
-				esc_html__( 'Auto-Block is ON — offending IPs are blocked automatically on an escalating schedule (1h → 2w).', 'ini-protector' ),
-				$settings, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_url()'d above.
-				esc_html__( 'Settings', 'ini-protector' )
+				'<tr><th>%s</th><td>%s</td></tr>',
+				esc_html__( 'Already blocked', 'ini-protector' ),
+				/* translators: %s: "Permanent" or the date the current block ends. */
+				esc_html( sprintf( __( '%s. Your choice below replaces this.', 'ini-protector' ), $this->expires_label( (int) ( $current['expires'] ?? 0 ) ) ) )
 			);
-			return;
+		}
+		echo '</tbody></table>';
+
+		foreach ( $this->strong_warnings( $ip ) as $warning ) {
+			printf( '<div class="notice notice-error inline secwp-block-strong"><p>%s</p></div>', esc_html( $warning ) );
 		}
 		printf(
-			'<div class="secwp-mode secwp-mode-suggest"><span class="dashicons dashicons-lightbulb"></span> %s <a href="%s">%s</a></div>',
-			esc_html__( 'Block Suggestion System — the engine suggests blocks for you to review and Apply; it does not block automatically. Enable “Enforce” to switch to Auto-Block.', 'ini-protector' ),
-			$settings, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_url()'d above.
-			esc_html__( 'Settings', 'ini-protector' )
+			'<div class="notice notice-warning inline"><p>%s</p></div>',
+			esc_html__( 'Many people can share one IP address, for example in an office, on a mobile network or behind a CDN. Blocking it blocks all of them.', 'ini-protector' )
 		);
+
+		printf( '<form method="post" action="%s">', esc_url( admin_url( 'admin-post.php' ) ) );
+		foreach ( array( 'action' => 'secwp_ipblock_action', 'do' => 'confirm_block', 'ip' => $ip, 'from' => $from, 'view' => $view, 'hours' => (string) $hours ) as $name => $value ) {
+			printf( '<input type="hidden" name="%s" value="%s" />', esc_attr( $name ), esc_attr( $value ) );
+		}
+		wp_nonce_field( 'secwp_ipblock_action' );
+		printf( '<p><label for="secwp-duration"><strong>%s</strong></label> <select id="secwp-duration" name="duration">', esc_html__( 'Block for', 'ini-protector' ) );
+		foreach ( self::duration_labels() as $key => $label ) {
+			printf( '<option value="%s"%s>%s</option>', esc_attr( $key ), selected( $key, SecurityWP_IP_Block::DEFAULT_DURATION, false ), esc_html( $label ) );
+		}
+		printf(
+			'</select></p><p><button type="submit" class="button button-primary">%s</button> <a class="button" href="%s">%s</a></p></form>',
+			esc_html__( 'Block this address', 'ini-protector' ),
+			esc_url( $back ),
+			esc_html__( 'Cancel', 'ini-protector' )
+		);
+		echo '</div></div></div>';
+	}
+
+	private static function duration_labels(): array {
+		return array(
+			'15m'       => __( '15 minutes', 'ini-protector' ),
+			'1h'        => __( '1 hour', 'ini-protector' ),
+			'24h'       => __( '24 hours', 'ini-protector' ),
+			'7d'        => __( '7 days', 'ini-protector' ),
+			'permanent' => __( 'Permanently, until someone removes it', 'ini-protector' ),
+		);
+	}
+
+	/** Reasons this particular address is probably the wrong one to block. */
+	private function strong_warnings( string $ip ): array {
+		$out = array();
+		if ( SecurityWP_Visitor_IP::in_list( $ip, SecurityWP_Visitor_IP::trusted() ) || SecurityWP_Input::remote_ip() === $ip ) {
+			$out[] = __( 'This address is on your trusted proxy list, or your own visit came through it. It is probably a proxy or CDN, and blocking it could shut out every visitor.', 'ini-protector' );
+		}
+		if ( SecurityWP_Visitor_IP::is_internal( $ip ) ) {
+			$out[] = __( 'This is a private address. It is probably your own server, proxy or network, not a visitor, and blocking it could shut out everyone.', 'ini-protector' );
+		} elseif ( SecurityWP_Visitor_IP::is_verified_bot( $ip ) ) {
+			$out[] = __( 'This is a verified search engine crawler. Blocking it can remove your pages from search results.', 'ini-protector' );
+		}
+		return $out;
 	}
 
 	private function render_suggested( array $suggested, bool $monitor_on ): void {
@@ -208,8 +311,8 @@ class SecurityWP_IP_Block_Admin {
 			esc_html(
 				sprintf(
 					/* translators: %d: look-back window in hours */
-					__( 'IPs that crossed an abuse threshold in the last %d hours. Apply a block, or open the IP to investigate first.', 'ini-protector' ),
-					self::SUGGEST_HOURS
+					__( 'Addresses with many failed logins, missing pages or probes in the last %d hours. Nothing is blocked until you decide. Open an address to look into it first.', 'ini-protector' ),
+					SecurityWP_Traffic_Log::SUGGEST_HOURS
 				)
 			)
 		);
@@ -230,7 +333,7 @@ class SecurityWP_IP_Block_Admin {
 			printf( '<td><a class="secwp-ip-link" href="%s"><code>%s</code></a></td>', esc_url( $this->ip_detail_url( $ip ) ), esc_html( $ip ) );
 			echo '<td>' . $this->severity_badge( $severity ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput -- built from esc_* in helper.
 			printf( '<td>%s</td>', esc_html( $why ) );
-			echo '<td>' . $this->apply_button( $ip, $why ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput -- built from esc_* in helper.
+			printf( '<td><a class="button button-small button-primary" href="%s">%s</a></td>', esc_url( self::confirm_url( $ip, array( 'from' => 'suggestion' ) ) ), esc_html__( 'Block…', 'ini-protector' ) );
 			echo '</tr>';
 		}
 		echo '</tbody></table>';
@@ -242,12 +345,10 @@ class SecurityWP_IP_Block_Admin {
 
 		// Manual add form.
 		?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="secwp-block-add">
-			<input type="hidden" name="action" value="secwp_ipblock_action" />
-			<input type="hidden" name="do" value="block" />
-			<?php wp_nonce_field( 'secwp_ipblock_action' ); ?>
-			<input type="text" name="ip" class="secwp-input" placeholder="<?php esc_attr_e( 'IP address to block', 'ini-protector' ); ?>" style="max-width:240px;" />
-			<button type="submit" class="button"><?php esc_html_e( 'Block IP', 'ini-protector' ); ?></button>
+		<form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" class="secwp-block-add">
+			<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>" />
+			<input type="text" name="block" class="secwp-input" required placeholder="<?php esc_attr_e( 'IP address to block', 'ini-protector' ); ?>" style="max-width:240px;" />
+			<button type="submit" class="button"><?php esc_html_e( 'Block IP…', 'ini-protector' ); ?></button>
 		</form>
 		<?php
 
@@ -316,21 +417,6 @@ class SecurityWP_IP_Block_Admin {
 		return sprintf( '<span class="secwp-badge secwp-badge-%s">%s</span>', esc_attr( $m[0] ), esc_html( $m[1] ) );
 	}
 
-	private function apply_button( string $ip, string $why ): string {
-		ob_start();
-		?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
-			<input type="hidden" name="action" value="secwp_ipblock_action" />
-			<input type="hidden" name="do" value="apply" />
-			<input type="hidden" name="ip" value="<?php echo esc_attr( $ip ); ?>" />
-			<input type="hidden" name="reason" value="<?php echo esc_attr( $why ); ?>" />
-			<?php wp_nonce_field( 'secwp_ipblock_action' ); ?>
-			<button type="submit" class="button button-small button-primary"><?php esc_html_e( 'Apply block', 'ini-protector' ); ?></button>
-		</form>
-		<?php
-		return (string) ob_get_clean();
-	}
-
 	private function unblock_button( string $ip ): string {
 		ob_start();
 		?>
@@ -356,6 +442,7 @@ class SecurityWP_IP_Block_Admin {
 			'secwp_self_block' => array( 'error', __( 'You can’t block your own current IP address.', 'ini-protector' ) ),
 			'secwp_bad_ip'     => array( 'error', __( 'That is not a valid IP address.', 'ini-protector' ) ),
 			'secwp_block_full' => array( 'error', __( 'The blocklist is full.', 'ini-protector' ) ),
+			'secwp_bad_duration' => array( 'error', __( 'Nothing was blocked. Choose how long the block should last.', 'ini-protector' ) ),
 		);
 		if ( isset( $map[ $msg ] ) ) {
 			printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr( $map[ $msg ][0] ), esc_html( $map[ $msg ][1] ) );

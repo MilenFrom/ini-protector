@@ -249,6 +249,7 @@ class SecurityWP_2FA {
 		$redirect_to = isset( $_POST['redirect_to'] ) && is_string( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : '';
 
 		if ( self::bump_attempts( $user->ID ) > self::MAX_ATTEMPTS ) {
+			SecurityWP_Traffic_Log::login_failed();
 			self::show_challenge(
 				$user,
 				(string) $redirect_to,
@@ -274,6 +275,7 @@ class SecurityWP_2FA {
 
 		if ( ! $ok ) {
 			// Already counted by bump_attempts() above.
+			SecurityWP_Traffic_Log::login_failed(); // WordPress accepted the password, so it reports nothing.
 			self::show_challenge( $user, (string) $redirect_to, $remember, __( 'That code was not correct. Codes change every 30 seconds — check your device clock if this keeps happening.', 'ini-protector' ), false, $expires );
 		}
 

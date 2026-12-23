@@ -95,9 +95,9 @@ class SecurityWP_Traffic_Admin {
 
 		switch ( $do ) {
 			case 'block':
-				$res = SecurityWP_IP_Block::block( $ip, __( 'Blocked from Traffic view', 'ini-protector' ) );
-				$msg = is_wp_error( $res ) ? $res->get_error_code() : 'blocked';
-				break;
+				// A form from a page opened before the update: ask first, like everything else.
+				wp_safe_redirect( SecurityWP_IP_Block_Admin::confirm_url( $ip, array( 'from' => 'traffic' ) ) );
+				exit;
 			case 'unblock':
 				SecurityWP_IP_Block::unblock( $ip );
 				$msg = 'unblocked';
@@ -147,6 +147,7 @@ class SecurityWP_Traffic_Admin {
 		echo '<div class="wrap secwp-wrap">';
 		echo '<h1 class="secwp-h1"><span class="dashicons dashicons-visibility"></span> ' . esc_html__( 'Traffic & threats', 'ini-protector' ) . '</h1>';
 		$this->notice();
+		SecurityWP_Visitor_IP::banner();
 
 		if ( ! $enabled ) {
 			echo '<div class="secwp-card secwp-card-wide"><div class="secwp-card-body">';
@@ -358,7 +359,7 @@ class SecurityWP_Traffic_Admin {
 			'unique_ips'     => __( 'Unique IPs', 'ini-protector' ),
 			'suspicious'     => __( 'Suspicious', 'ini-protector' ),
 			'not_found'      => __( '404s', 'ini-protector' ),
-			'login_attempts' => __( 'Login attempts', 'ini-protector' ),
+			'login_attempts' => __( 'Failed logins', 'ini-protector' ),
 		);
 		echo '<div class="secwp-totals">';
 		foreach ( $cards as $k => $label ) {
@@ -377,7 +378,7 @@ class SecurityWP_Traffic_Admin {
 			echo '<p class="secwp-empty">' . esc_html__( 'No traffic recorded in this window.', 'ini-protector' ) . '</p>';
 		} else {
 			echo '<table class="widefat striped"><thead><tr>';
-			foreach ( array( __( 'IP', 'ini-protector' ), __( 'Requests', 'ini-protector' ), __( 'Suspicious', 'ini-protector' ), __( '404s', 'ini-protector' ), __( 'Logins', 'ini-protector' ), __( 'Last seen', 'ini-protector' ), '' ) as $h ) {
+			foreach ( array( __( 'IP', 'ini-protector' ), __( 'Requests', 'ini-protector' ), __( 'Suspicious', 'ini-protector' ), __( '404s', 'ini-protector' ), __( 'Failed logins', 'ini-protector' ), __( 'Last seen', 'ini-protector' ), '' ) as $h ) {
 				echo '<th>' . esc_html( $h ) . '</th>';
 			}
 			echo '</tr></thead><tbody>';
@@ -558,7 +559,7 @@ class SecurityWP_Traffic_Admin {
 
 		// Why-this-verdict signals.
 		if ( ! empty( $verdict['signals'] ) ) {
-			echo '<div class="secwp-card secwp-card-wide"><div class="secwp-card-head"><span class="dashicons dashicons-flag"></span><h2>' . esc_html__( 'Why this looks suspicious', 'ini-protector' ) . '</h2></div><div class="secwp-card-body"><ul class="secwp-signals">';
+			echo '<div class="secwp-card secwp-card-wide"><div class="secwp-card-head"><span class="dashicons dashicons-flag"></span><h2>' . esc_html__( 'What stands out', 'ini-protector' ) . '</h2></div><div class="secwp-card-body"><ul class="secwp-signals">';
 			foreach ( $verdict['signals'] as $sig ) {
 				echo '<li>' . esc_html( (string) $sig ) . '</li>';
 			}
@@ -580,7 +581,7 @@ class SecurityWP_Traffic_Admin {
 			'requests'       => __( 'Requests', 'ini-protector' ),
 			'suspicious'     => __( 'Suspicious', 'ini-protector' ),
 			'not_found'      => __( '404s', 'ini-protector' ),
-			'login_attempts' => __( 'Login attempts', 'ini-protector' ),
+			'login_attempts' => __( 'Failed logins', 'ini-protector' ),
 			'distinct_paths' => __( 'Paths', 'ini-protector' ),
 			'distinct_uas'   => __( 'User agents', 'ini-protector' ),
 		);
@@ -722,9 +723,9 @@ class SecurityWP_Traffic_Admin {
 		$levels = $this->verdict_levels();
 		// Order worst → safest so the legend reads as a severity ladder.
 		$explain = array(
-			'hostile'    => __( 'Multiple abuse signals at once, or a severe one on its own — e.g. 50+ login attempts, 200+ suspicious requests. Strong block candidate.', 'ini-protector' ),
-			'suspicious' => __( 'A clear abuse pattern: 50+ “not found” responses (scanning), 20+ login attempts (brute-force), 1,000+ requests (flooding), or many rotating user-agents. Worth investigating.', 'ini-protector' ),
-			'watch'      => __( 'Some requests were flagged (a 404, an empty user-agent, a probe) but below any abuse threshold. Usually a stray bot — keep an eye on it.', 'ini-protector' ),
+			'hostile'    => __( 'Multiple abuse signals at once, or a severe one on its own — e.g. 50+ failed logins, 200+ suspicious requests. Strong block candidate.', 'ini-protector' ),
+			'suspicious' => __( 'A clear abuse pattern: 50+ “not found” responses (scanning), 20+ failed logins (brute-force) or 50+ suspicious requests with rotating user-agents. Worth investigating.', 'ini-protector' ),
+			'watch'      => __( 'Some requests were flagged (a 404, an empty user-agent, a probe) but below any abuse threshold, or the volume is high (1,000+), which a shared address can reach normally. Keep an eye on it.', 'ini-protector' ),
 			'clean'      => __( 'Nothing flagged in this window — normal traffic.', 'ini-protector' ),
 		);
 
@@ -747,21 +748,11 @@ class SecurityWP_Traffic_Admin {
 		if ( $is_blocked ) {
 			return '<span class="secwp-blocked-tag">' . esc_html__( 'Blocked', 'ini-protector' ) . '</span>';
 		}
-		ob_start();
-		?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
-			<input type="hidden" name="action" value="secwp_traffic_action" />
-			<input type="hidden" name="do" value="block" />
-			<input type="hidden" name="ip" value="<?php echo esc_attr( $ip ); ?>" />
-			<input type="hidden" name="hours" value="<?php echo esc_attr( (string) $hours ); ?>" />
-			<?php if ( '' !== $return_ip ) : ?>
-				<input type="hidden" name="return_ip" value="<?php echo esc_attr( $return_ip ); ?>" />
-			<?php endif; ?>
-			<?php wp_nonce_field( 'secwp_traffic_action' ); ?>
-			<button type="submit" class="button button-small"><?php esc_html_e( 'Block', 'ini-protector' ); ?></button>
-		</form>
-		<?php
-		return (string) ob_get_clean();
+		$extra = array( 'from' => 'traffic', 'hours' => $hours );
+		if ( '' !== $return_ip ) {
+			$extra['view'] = 'ip';
+		}
+		return sprintf( '<a class="button button-small" href="%s">%s</a>', esc_url( SecurityWP_IP_Block_Admin::confirm_url( $ip, $extra ) ), esc_html__( 'Block…', 'ini-protector' ) );
 	}
 
 	private function unblock_button( string $ip, string $return_ip = '' ): string {
@@ -800,6 +791,7 @@ class SecurityWP_Traffic_Admin {
 			'secwp_self_block'=> array( 'error', __( 'You can’t block your own current IP address.', 'ini-protector' ) ),
 			'secwp_bad_ip'    => array( 'error', __( 'That is not a valid IP address.', 'ini-protector' ) ),
 			'secwp_block_full'=> array( 'error', __( 'The blocklist is full.', 'ini-protector' ) ),
+			'secwp_bad_duration' => array( 'error', __( 'Nothing was blocked. Choose how long the block should last.', 'ini-protector' ) ),
 		);
 		if ( isset( $map[ $msg ] ) ) {
 			printf( '<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr( $map[ $msg ][0] ), esc_html( $map[ $msg ][1] ) );

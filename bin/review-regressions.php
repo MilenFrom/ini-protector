@@ -40,14 +40,6 @@ inipr_assert( false === strpos( $exclude, '<script' ) && false !== strpos( $excl
 SecurityWP_Features::set_config( 'password_protect', array( 'password' => 'a<>&%secret' ) );
 SecurityWP_Features::set_config( 'password_protect', array( 'password' => array( 'bad' ) ) );
 inipr_assert( 'a<>&%secret' === SecurityWP_Features::get( 'password_protect', 'password' ), 'password punctuation preserved; malformed scalar rejected' );
-foreach ( array( '203.0.113.0/garbage', '203.0.113.0/-1', '203.0.113.0/33', '::/129', '::/1/2', '::/', '203.0.113.0/999999999999' ) as $entry ) {
-	inipr_assert( ! SecurityWP_Autoblock::ip_matches( '203.0.113.4', $entry ), 'invalid CIDR fails closed: ' . $entry );
-}
-inipr_assert( SecurityWP_Autoblock::ip_matches( '203.0.113.4', '203.0.113.0/24' ), 'valid IPv4 CIDR matches' );
-inipr_assert( ! SecurityWP_Autoblock::ip_matches( '203.0.114.4', '203.0.113.0/24' ), 'IPv4 outside CIDR rejected' );
-inipr_assert( SecurityWP_Autoblock::ip_matches( '2001:db8::1', '2001:db8::/32' ), 'valid IPv6 CIDR matches' );
-SecurityWP_Features::set_config( SecurityWP_Autoblock::FEATURE_AUTOBLOCK, array( 'allowlist' => "203.0.113.0/garbage\n203.0.113.0/24\n2001:db8::/32" ) );
-inipr_assert( "203.0.113.0/24\n2001:db8::/32" === SecurityWP_Features::get( SecurityWP_Autoblock::FEATURE_AUTOBLOCK, 'allowlist' ), 'only valid allowlist entries stored' );
 
 // Escape at the returned HTML boundary, preserve deliberate inline formatting.
 wp_set_current_user( 0 );
@@ -113,9 +105,9 @@ foreach ( array( new SecurityWP_Vuln_Admin(), new SecurityWP_Integrity_Admin(), 
 	inipr_assert( '' === $html, 'unrelated editor screen receives no security notice' );
 }
 // Multi-line settings render as a <textarea>: a text input drops the line breaks, and the
-// next save merged the allowlist into one invalid entry that was then discarded.
+// next save merged the entries into one invalid one that was then discarded.
 ob_start();
-inipr_private( new SecurityWP_Admin(), 'render_field', 'autoblock', 'allowlist', array( 'type' => 'textarea', 'label' => 'Allowlist' ), "203.0.113.0/24\n2001:db8::/32" );
+inipr_private( new SecurityWP_Admin(), 'render_field', 'file_integrity', 'exclude', array( 'type' => 'textarea', 'label' => 'Exclude' ), "203.0.113.0/24\n2001:db8::/32" );
 $html = ob_get_clean();
 inipr_assert( false !== strpos( $html, '<textarea' ) && false !== strpos( $html, "203.0.113.0/24\n2001:db8::/32" ), 'textarea field keeps one entry per line' );
 
@@ -134,9 +126,8 @@ update_option( SecurityWP_IP_Block::OPTION, $saved_blocks, false );
 // One canonical spelling per address, so blocks and allowlist entries match what the server reports.
 inipr_assert( '2001:db8::1' === SecurityWP_Input::normalize_ip( '2001:DB8:0::1' ), 'IPv6 normalized to canonical form' );
 inipr_assert( '192.0.2.1' === SecurityWP_Input::normalize_ip( '::ffff:192.0.2.1' ), 'IPv4-mapped address unwrapped' );
-inipr_assert( SecurityWP_Autoblock::ip_matches( '::ffff:203.0.113.5', '203.0.113.0/24' ), 'IPv4-mapped address matches IPv4 CIDR' );
 foreach ( array( '10.0.0.5', '192.168.1.1', '127.0.0.1', 'fd00::1' ) as $internal ) {
-	inipr_assert( SecurityWP_Autoblock::is_exempt( $internal ), 'internal address never auto-blocked: ' . $internal );
+	inipr_assert( SecurityWP_Visitor_IP::is_internal( $internal ), 'internal address recognised: ' . $internal );
 }
 
 // Webhook metadata guard sees through alternate spellings of 169.254.169.254.

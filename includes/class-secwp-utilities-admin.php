@@ -7,7 +7,7 @@
  * page rather than a card on the settings screen: nothing here protects the site,
  * and filing it under a security heading would misrepresent what it does.
  *
- * Includes traffic-history cleanup and rotating the salt behind "Mask version on static
+ * Includes the trusted proxy list, traffic-history cleanup and rotating the salt behind "Mask version on static
  * assets". The masked ?ver= token is derived from the version an asset
  * *declares*, so code that hard-codes a version string ('1.3' forever) keeps the
  * same URL after the file behind it changes, and returning visitors keep serving
@@ -25,6 +25,9 @@ class SecurityWP_Utilities_Admin {
 
 	const SLUG = 'ini-protector-utilities';
 	const CAP  = 'manage_options';
+
+	/** + user ID: a proxy list waiting for this administrator's confirmation. */
+	const PENDING_PROXIES = 'secwp_visitor_ip_';
 
 	private $page_hook = '';
 
@@ -101,9 +104,44 @@ class SecurityWP_Utilities_Admin {
 			$msg = SecurityWP_Settings_Transfer::undo( 'admin' ) ? 'settings_undone' : 'settings_no_undo';
 		}
 
-		$args = array_merge( array( 'page' => self::SLUG, 'secwp_msg' => $msg ), $args );
-		wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) . ( 0 === strpos( $do, 'settings_' ) ? '#secwp-settings-transfer' : '' ) );
+		if ( 0 === strpos( $do, 'proxies_' ) ) {
+			$msg = $this->handle_proxies( $do );
+		}
+
+		$anchor = 0 === strpos( $do, 'settings_' ) ? '#secwp-settings-transfer' : ( 0 === strpos( $do, 'proxies_' ) ? '#secwp-visitor-ip' : '' );
+		$args   = array_merge( array( 'page' => self::SLUG, 'secwp_msg' => $msg ), $args );
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) . $anchor );
 		exit;
+	}
+
+	/**
+	 * The trusted proxy list: typed, previewed, then saved. The typed text is kept as it was, so a
+	 * list with a mistake comes back with the mistake marked instead of silently shortened.
+	 */
+	private function handle_proxies( string $do ): string {
+		$key = self::PENDING_PROXIES . get_current_user_id();
+		if ( 'proxies_preview' === $do || 'proxies_cloudflare' === $do ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked by handle_action().
+			$raw = isset( $_POST['proxies'] ) && is_string( $_POST['proxies'] ) ? sanitize_textarea_field( wp_unslash( $_POST['proxies'] ) ) : '';
+			$raw = implode( "\n", SecurityWP_Visitor_IP::split( 'proxies_cloudflare' === $do ? $raw . "\n" . implode( "\n", SecurityWP_Visitor_IP::CLOUDFLARE ) : $raw ) );
+			set_transient( $key, array( 'list' => substr( $raw, 0, 20000 ) ), 15 * MINUTE_IN_SECONDS );
+			return 'proxies_preview';
+		}
+		$pending = get_transient( $key );
+		if ( 'proxies_save' === $do ) {
+			if ( ! is_array( $pending ) ) {
+				return 'proxies_expired';
+			}
+			$checked = SecurityWP_Visitor_IP::check( $pending['list'] );
+			if ( $checked['invalid'] || $checked['broad'] ) {
+				return 'proxies_preview';
+			}
+			SecurityWP_Visitor_IP::save( $checked['ok'] );
+			delete_transient( $key );
+			return 'proxies_saved';
+		}
+		delete_transient( $key );
+		return 'proxies_cancelled';
 	}
 
 	/** Stream the settings file as a download. */
@@ -154,13 +192,160 @@ class SecurityWP_Utilities_Admin {
 		echo '<h1 class="secwp-h1"><span class="dashicons dashicons-admin-tools"></span> ' . esc_html__( 'Utilities', 'ini-protector' ) . '</h1>';
 		printf(
 			'<p class="secwp-muted">%s</p>',
-			esc_html__( 'Maintenance actions for asset caching, traffic history and settings.', 'ini-protector' )
+			esc_html__( 'Visitor addresses, asset caching, traffic history and settings transfer.', 'ini-protector' )
 		);
 		$this->page_notice();
+		$this->render_visitor_ip();
 		$this->render_asset_salt();
 		$this->render_traffic_cleanup();
 		$this->render_settings_transfer();
 		echo '</div>';
+	}
+
+	private function render_visitor_ip(): void {
+		$source  = SecurityWP_Visitor_IP::source();
+		$fixed   = in_array( $source, array( 'constant', 'old_constant' ), true );
+		$peer    = SecurityWP_Input::remote_ip();
+		$ip      = SecurityWP_Visitor_IP::client_ip();
+		$concern = SecurityWP_Visitor_IP::concern_text( SecurityWP_Visitor_IP::concern() );
+		$sources = array(
+			'constant'     => __( 'The trusted proxy list in wp-config.php (INIPR_TRUSTED_PROXIES)', 'ini-protector' ),
+			'old_constant' => __( 'The trusted proxy list in wp-config.php (SECWP_TRUSTED_PROXIES, the old name)', 'ini-protector' ),
+			'setting'      => __( 'The trusted proxy list saved here', 'ini-protector' ),
+			'old_setting'  => __( 'SECWP_TRUST_PROXY in wp-config.php (old and unsafe)', 'ini-protector' ),
+			'server'       => __( 'Your web server', 'ini-protector' ),
+		);
+		$software = isset( $_SERVER['SERVER_SOFTWARE'] ) && is_string( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '';
+
+		echo '<div class="secwp-card secwp-card-wide" id="secwp-visitor-ip">';
+		echo '<div class="secwp-card-head"><span class="dashicons dashicons-location"></span><h2>' . esc_html__( 'Visitor IP Configuration', 'ini-protector' ) . '</h2></div>';
+		echo '<div class="secwp-card-body">';
+		printf( '<p class="secwp-lead">%s</p>', esc_html__( 'Login limits, the site password, IP blocks and the traffic monitor all tell visitors apart by IP address.', 'ini-protector' ) );
+		printf( '<p class="secwp-why">%s</p>', esc_html__( 'Behind a proxy, load balancer or CDN, every visitor can appear to have the same address. Then one person’s failed logins lock out everybody. If the address below is not your own public address, this site needs one of the two fixes that follow.', 'ini-protector' ) );
+		if ( '' !== $concern ) {
+			printf( '<div class="secwp-warn-box"><span class="dashicons dashicons-warning"></span> %s</div>', esc_html( $concern ) );
+		}
+
+		echo '<table class="secwp-kv"><tbody>';
+		printf( '<tr><th>%s</th><td><code>%s</code></td></tr>', esc_html__( 'Your address as recorded here', 'ini-protector' ), esc_html( '' !== $ip ? $ip : __( 'unknown', 'ini-protector' ) ) );
+		if ( $peer !== $ip ) {
+			printf( '<tr><th>%s</th><td><code>%s</code></td></tr>', esc_html__( 'Connection came from', 'ini-protector' ), esc_html( '' !== $peer ? $peer : __( 'unknown', 'ini-protector' ) ) );
+		}
+		printf( '<tr><th>%s</th><td>%s</td></tr>', esc_html__( 'Decided by', 'ini-protector' ), esc_html( $sources[ $source ] ) );
+		printf( '<tr><th>%s</th><td>%s</td></tr>', esc_html__( 'Server software', 'ini-protector' ), esc_html( '' !== $software ? $software : __( 'unknown', 'ini-protector' ) ) );
+		echo '</tbody></table>';
+
+		$this->render_host_help();
+
+		echo '<h3 class="secwp-subhead">' . esc_html__( 'Or list your proxy here', 'ini-protector' ) . '</h3>';
+		if ( $fixed ) {
+			$this->render_fixed_proxies( $source );
+		} else {
+			$this->render_proxy_form();
+		}
+		echo '</div></div>';
+	}
+
+	/** The recommended fix: have the server restore the address. Text to send, then the official guides. */
+	private function render_host_help(): void {
+		echo '<h3 class="secwp-subhead">' . esc_html__( 'Recommended: ask your host', 'ini-protector' ) . '</h3>';
+		printf( '<p class="secwp-why">%s</p>', esc_html__( 'The server can pass the real visitor address to every plugin, not only this one. Send your host this message:', 'ini-protector' ) );
+		$message = sprintf(
+			/* translators: %s: site address. */
+			__( 'My WordPress site %s may be receiving the address of a proxy or CDN instead of the visitor’s own. Please check that PHP’s REMOTE_ADDR contains the real visitor address. If it does not, please restore it on the web server, and accept the forwarded address only from the proxies you use, so that visitors cannot forge it.', 'ini-protector' ),
+			home_url( '/' )
+		);
+		printf( '<p><textarea readonly rows="4" class="secwp-textarea" aria-label="%s">%s</textarea></p>', esc_attr__( 'Message for your host', 'ini-protector' ), esc_textarea( $message ) );
+		$guides = array(
+			'Nginx'      => 'https://nginx.org/en/docs/http/ngx_http_realip_module.html',
+			'Apache'     => 'https://httpd.apache.org/docs/2.4/mod/mod_remoteip.html',
+			'Cloudflare' => 'https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/',
+			__( 'Step by step, with checks', 'ini-protector' ) => 'https://github.com/MilenFrom/ini-protector/blob/main/docs/visitor-ip.md',
+		);
+		$links = array();
+		foreach ( $guides as $name => $url ) {
+			$links[] = sprintf( '<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>', esc_url( $url ), esc_html( $name ) );
+		}
+		printf( '<p class="secwp-hint">%s %s</p>', esc_html__( 'If you manage the server yourself:', 'ini-protector' ), wp_kses( implode( ' · ', $links ), array( 'a' => array( 'href' => array(), 'target' => array(), 'rel' => array() ) ) ) );
+	}
+
+	/** A list in wp-config.php: shown, not editable, with anything in it that is wrong. */
+	private function render_fixed_proxies( string $source ): void {
+		$name = 'constant' === $source ? 'INIPR_TRUSTED_PROXIES' : 'SECWP_TRUSTED_PROXIES';
+		/* translators: %s: constant name. */
+		printf( '<p class="secwp-why">%s</p>', esc_html( sprintf( __( 'The list is set by %s in wp-config.php, so it cannot be changed here. That line wins over a list saved on this screen.', 'ini-protector' ), $name ) ) );
+		$trusted = SecurityWP_Visitor_IP::trusted();
+		printf( '<pre class="secwp-pre">%s</pre>', esc_html( $trusted ? implode( "\n", $trusted ) : __( '(empty: no proxy is trusted)', 'ini-protector' ) ) );
+		$this->render_refused( SecurityWP_Visitor_IP::check( constant( $name ) ) );
+	}
+
+	private function render_proxy_form(): void {
+		$pending = get_transient( self::PENDING_PROXIES . get_current_user_id() );
+		$text    = is_array( $pending ) ? (string) $pending['list'] : implode( "\n", SecurityWP_Visitor_IP::saved() );
+		$checked = SecurityWP_Visitor_IP::check( $text );
+		$refused = $checked['invalid'] || $checked['broad'];
+
+		printf( '<p class="secwp-why">%s</p>', esc_html__( 'If the server cannot be changed, enter the addresses your proxy or CDN connects from. The visitor address it reports is then believed, and nobody else’s. Leave the list empty if the server already supplies the right address.', 'ini-protector' ) );
+		if ( is_array( $pending ) ) {
+			$this->render_refused( $checked );
+			if ( ! $refused ) {
+				$this->render_proxy_preview( $checked['ok'] );
+			}
+		}
+
+		printf( '<form method="post" action="%s" class="secwp-actions">', esc_url( admin_url( 'admin-post.php' ) ) );
+		echo '<input type="hidden" name="action" value="secwp_utilities_action" />';
+		wp_nonce_field( 'secwp_utilities_action' );
+		printf( '<p><label for="secwp-proxies"><strong>%s</strong></label></p>', esc_html__( 'Trusted proxies, one address or range per line', 'ini-protector' ) );
+		printf( '<p><textarea id="secwp-proxies" name="proxies" rows="6" class="secwp-textarea code" placeholder="10.0.0.5&#10;203.0.113.0/24" spellcheck="false">%s</textarea></p>', esc_textarea( $text ) );
+		printf(
+			'<button type="submit" name="do" value="proxies_preview" class="button">%s</button> <button type="submit" name="do" value="proxies_cloudflare" class="button">%s</button>',
+			esc_html__( 'Preview', 'ini-protector' ),
+			esc_html__( 'Add Cloudflare’s ranges', 'ini-protector' )
+		);
+		printf( '<p class="secwp-hint">%s <code>define( \'INIPR_TRUSTED_PROXIES\', \'\' );</code></p>', esc_html__( 'All Cloudflare customers share its ranges, so also limit your server to visits that come through your own Cloudflare account. If a wrong list ever locks you out, add this line to wp-config.php to switch it off:', 'ini-protector' ) );
+		echo '</form>';
+	}
+
+	/** Entries that were refused, and why. */
+	private function render_refused( array $checked ): void {
+		if ( $checked['invalid'] ) {
+			printf( '<div class="secwp-warn-box"><span class="dashicons dashicons-warning"></span> %s <code>%s</code></div>', esc_html__( 'Not an IP address or range:', 'ini-protector' ), esc_html( implode( ', ', $checked['invalid'] ) ) );
+		}
+		if ( $checked['broad'] ) {
+			printf( '<div class="secwp-warn-box"><span class="dashicons dashicons-warning"></span> %s <code>%s</code></div>', esc_html__( 'These ranges are too broad. Anyone inside a trusted range can pretend to have any address:', 'ini-protector' ), esc_html( implode( ', ', $checked['broad'] ) ) );
+		}
+	}
+
+	/** What the list would change for the person looking at it, with the save button. */
+	private function render_proxy_preview( array $entries ): void {
+		$now   = SecurityWP_Visitor_IP::client_ip();
+		$after = SecurityWP_Visitor_IP::address_with( $entries );
+		echo '<div class="secwp-cost">';
+		printf( '<p><strong>%s</strong></p>', esc_html__( 'Preview. Nothing has changed yet.', 'ini-protector' ) );
+		if ( $now === $after ) {
+			/* translators: %s: IP address. */
+			printf( '<p>%s</p>', esc_html( sprintf( __( 'Your address would still be recorded as %s.', 'ini-protector' ), $now ) ) );
+			if ( $entries && ! SecurityWP_Visitor_IP::in_list( SecurityWP_Input::remote_ip(), $entries ) ) {
+				/* translators: %s: IP address. */
+				printf( '<p>%s</p>', esc_html( sprintf( __( 'Your connection came from %s, which is not on this list. If that is your proxy, the list is incomplete. If it is your own address, you do not need a list.', 'ini-protector' ), SecurityWP_Input::remote_ip() ) ) );
+			}
+		} else {
+			/* translators: 1: current IP address, 2: IP address after saving. */
+			printf( '<p>%s</p>', esc_html( sprintf( __( 'Your address would change from %1$s to %2$s. Save only if %2$s is your own public address.', 'ini-protector' ), $now, $after ) ) );
+		}
+		if ( $after !== $now && SecurityWP_IP_Block::is_blocked( $after ) ) {
+			/* translators: %s: IP address. */
+			printf( '<p><strong>%s</strong></p>', esc_html( sprintf( __( '%s is on the block list. Remove that block first, or you may be shut out when you are not signed in.', 'ini-protector' ), $after ) ) );
+		}
+		printf( '<p>%s</p>', esc_html__( 'Failed-login counts start again, and existing blocks may no longer match the same visitors.', 'ini-protector' ) );
+		printf( '<form method="post" action="%s"><input type="hidden" name="action" value="secwp_utilities_action" />', esc_url( admin_url( 'admin-post.php' ) ) );
+		wp_nonce_field( 'secwp_utilities_action' );
+		printf(
+			'<button type="submit" name="do" value="proxies_save" class="button button-primary">%s</button> <button type="submit" name="do" value="proxies_cancel" class="button">%s</button></form></div>',
+			esc_html__( 'Save this list', 'ini-protector' ),
+			esc_html__( 'Cancel', 'ini-protector' )
+		);
 	}
 
 	private function render_settings_transfer(): void {
@@ -254,7 +439,7 @@ class SecurityWP_Utilities_Admin {
 		if ( $parsed['ignored'] ) {
 			printf(
 				'<div class="secwp-warn-box"><span class="dashicons dashicons-warning"></span> %s <code>%s</code></div>',
-				esc_html__( 'Not known to this version, so they will be skipped:', 'ini-protector' ),
+				esc_html__( 'Not accepted by this version, so these will be skipped:', 'ini-protector' ),
 				esc_html( implode( ', ', $parsed['ignored'] ) )
 			);
 		}
@@ -304,7 +489,7 @@ class SecurityWP_Utilities_Admin {
 			<div class="secwp-card-head"><span class="dashicons dashicons-trash"></span><h2><?php esc_html_e( 'Clean traffic table contents', 'ini-protector' ); ?></h2></div>
 			<div class="secwp-card-body">
 				<p class="secwp-lead"><?php esc_html_e( 'Permanently delete all recorded traffic history to free database space.', 'ini-protector' ); ?></p>
-				<p class="secwp-why"><?php esc_html_e( 'This cannot be undone. Traffic reports and new automatic-block suggestions will start from fresh history. Existing IP blocks and settings are kept. New requests will continue to be recorded while the traffic monitor is enabled.', 'ini-protector' ); ?></p>
+				<p class="secwp-why"><?php esc_html_e( 'This cannot be undone. Traffic reports and block suggestions will start from fresh history. Existing IP blocks and settings are kept. New requests will continue to be recorded while the traffic monitor is enabled.', 'ini-protector' ); ?></p>
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="secwp-actions">
 					<input type="hidden" name="action" value="secwp_utilities_action" />
 					<input type="hidden" name="do" value="clear_traffic" />
@@ -499,6 +684,9 @@ class SecurityWP_Utilities_Admin {
 			'settings_cancelled' => array( 'notice-info', __( 'Import cancelled. Nothing was changed.', 'ini-protector' ) ),
 			'settings_undone'    => array( 'notice-success', __( 'Settings restored to how they were before the last import.', 'ini-protector' ) ),
 			'settings_no_undo'   => array( 'notice-warning', __( 'There is no import to undo.', 'ini-protector' ) ),
+			'proxies_saved'      => array( 'notice-success', __( 'Trusted proxy list saved.', 'ini-protector' ) ),
+			'proxies_expired'    => array( 'notice-warning', __( 'The preview expired. Nothing was changed; preview the list again.', 'ini-protector' ) ),
+			'proxies_cancelled'  => array( 'notice-info', __( 'Nothing was changed.', 'ini-protector' ) ),
 		);
 		if ( 'settings_imported' === $msg ) {
 			$count = isset( $_GET['secwp_count'] ) ? absint( $_GET['secwp_count'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
