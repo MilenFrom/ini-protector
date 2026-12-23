@@ -180,11 +180,12 @@ class SecurityWP_Hide_Login {
 	 * as a file, only as a rewrite rule, so running_script() cannot recognise it.
 	 *
 	 * Not request_path(): '//wp-register.php' parses with an empty path. The query is cut off
-	 * before decoding, or an encoded '?' would hide whatever follows it.
+	 * before decoding, or an encoded '?' would hide whatever follows it. The name may be followed
+	 * by anything: core trims paging, punctuation and encoded spaces before comparing it.
 	 */
 	private function is_old_registration_path(): bool {
 		$path = rawurldecode( explode( '?', SecurityWP_Input::request_uri(), 2 )[0] );
-		return 1 === preg_match( '~/wp-(signup|register)\.php(/|#|$)~i', $path );
+		return 1 === preg_match( '~wp-(signup|register)\.php~i', $path );
 	}
 
 	/**
@@ -238,16 +239,23 @@ class SecurityWP_Hide_Login {
 
 	/**
 	 * Core's login screen redirects to a bare 'wp-login.php?…', which has to become the slug.
+	 *
 	 * Only do that for someone already on the slug or signed in: core also redirects visitors to
 	 * a tidied copy of the address they typed, so '/index.php/wp-login.php' would be answered
 	 * with the secret one.
+	 *
+	 * auth_redirect() in wp-admin arrives here with the slug already in place. handle() bounces
+	 * those visitors, but the Customizer asks for a login before it runs, and a plugin can ask on
+	 * admin-post.php, which handle() lets through. 'reauth=1' is what tells a demand to log in
+	 * from a site deliberately linking to its login page.
 	 */
 	public function filter_redirect( $location ) {
-		if ( ! is_string( $location ) || false === strpos( $location, 'wp-login.php' ) ) {
+		if ( ! is_string( $location ) ) {
 			return $location;
 		}
 		if ( self::slug() !== $this->request_path() && ! is_user_logged_in() ) {
-			return $location;
+			$demands_login = is_admin() && false !== strpos( $location, 'reauth=1' ) && false !== strpos( $location, '/' . self::slug() );
+			return $demands_login ? $this->redirect_target() : $location;
 		}
 		return $this->swap( $location );
 	}
