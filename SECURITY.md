@@ -18,6 +18,19 @@ Fixes ship in the next release rather than as backports, so "update to the curre
 
 Versions that contain security fixes, so you can tell whether an installation is affected. Full detail is in the [changelog](readme.txt).
 
+### 1.12.1 — 2026-12-23
+
+- **"Mask login URL" could reveal the secret login address.** Several standard WordPress addresses redirected signed-out visitors to it, and the form on password-protected posts contained it. Affects every earlier version with that feature on. The secret address does not change on update: if someone may have found it, choose a new slug. The 1.10.0 notes said `/wp-login.php/x` was closed; on some servers it was not until this release.
+
+### 1.10.0 — 2026-10-02
+
+- **Two-factor bypass over XML-RPC.** One multicall request could sign in a low-privilege account with an application password and then an administrator with only a password.
+- **Lockout reset.** A successful login cleared the failed-login count for that IP, so an attacker could sign in to their own account between guesses and never be locked out.
+- **Attempt limits and single-use codes were open to races.** Parallel requests could exceed the login, two-factor and site-password limits, or reuse a code.
+- **Application passwords survived two-factor enrolment.** Turning on two-factor authentication now revokes them. Turning it off, or replacing recovery codes, now asks for a current code.
+- **`CF-Connecting-IP` was accepted from any declared proxy**, although most proxies pass on whatever the visitor sent. It is now read only when explicitly enabled.
+- Several ways to reach a hidden login page or wp-admin without the secret address were closed. 1.12.1 completes this.
+
 ### 1.9.7 — 2026-09-11
 
 - Integrity webhooks refuse link-local destinations (169.254.0.0/16, fe80::/10), the cloud metadata endpoint on most hosts. Configurable only by an administrator, and the request returns nothing but a success/failure boolean, so this is hardening rather than a reachable disclosure.
